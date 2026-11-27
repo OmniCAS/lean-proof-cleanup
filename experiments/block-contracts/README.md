@@ -1,8 +1,8 @@
 # block-contracts：先固定接口，再逐块专门改写
 
-**Summary (English).** Follow-up to [`small-compactness`](../small-compactness/README.md), where one rewriting run over a 17,000-line file removed 8% of the lines and left the large blocks untouched as "long genuine arguments". Question: does dedicated effort per block move the number? Each large block gets a contract (the one theorem through which the rest of the file uses it, found as a dominator in the declaration graph) and its own rewriting run whose brief fixes only the contract: everything inside may be proved in any way, by a different mathematical argument and with anything in Mathlib. A block gate accepts a result when the file's gate passes, the contract's statement fingerprint is unchanged and every changed line lies inside the block. **Result: it does.** The three blocks went from 1,446 to 223 lines, from 2,961 to 706 and from 3,914 to 488 (6.5×, 4.2×, 8.0×), each in about an hour of a three-hour budget; merged, the file is at 9,054 code lines from 15,844 (17,236 upstream) and 151 theorems from 214 (656 upstream), and passes the gate. In every block the old length came from a detour or from the choice of model, not from the mathematics; no run stopped for lack of budget. A second party rebuilt the published merged file in a fresh project and found the headline statements and axioms unchanged. The new arguments were chosen by the model and are accepted only because Lean checks them. The text is in Chinese.
+**Summary (English).** Follow-up to [`small-compactness`](../small-compactness/README.md), where one rewriting run over a 17,000-line file removed 8% of the lines and left the large blocks untouched as "long genuine arguments". Question: does dedicated effort per block move the number? Each large block gets a contract (the one theorem through which the rest of the file uses it, found as a dominator in the declaration graph) and its own rewriting run whose brief fixes only the contract: everything inside may be proved in any way, by a different mathematical argument and with anything in Mathlib. A block gate accepts a result when the file's gate passes, the contract's statement fingerprint is unchanged and every changed line lies inside the block. **Result: it does.** The three blocks went from 1,446 to 223 lines, from 2,961 to 706 and from 3,914 to 488 (6.5×, 4.2×, 8.0×), each in about an hour of a three-hour budget; merged, the file is at 9,054 code lines from 15,844 (17,236 upstream) and 151 theorems from 214 (656 upstream), and passes the gate. In every block the old length came from a detour or from the choice of model, not from the mathematics; no run stopped for lack of budget. A second party rebuilt the published merged file in a fresh project and found the headline statements and axioms unchanged. A fourth block (the rest of the second development, 6,907 lines, contract = the headline theorem `twoDegenerateExtremalCounterexample`) went to 3,779 lines in about an hour before the run was cut off by a usage limit; at the user's request the experiment was closed at that point, so this block is unfinished, not exhausted. With it the file is at 5,904 code lines (6,685 lines, 164 theorems, 136 definitions) and passes the gate. The new arguments were chosen by the model and are accepted only because Lean checks them. The text is in Chinese.
 
-状态：三块**完成**并合并过闸门（2026-11-27）；合并后的文件在 [`result/`](result/)。
+状态：三块**完成**并合并过闸门（2026-11-27）；第四块 degeneracy 在运行被用量上限截断后，按用户要求**就近停止**，以最后一个过块闸门的版本合并，合并后重跑闸门通过（2026-11-27）。合并后的文件在 [`result/`](result/)。
 
 ## 结论
 
@@ -33,8 +33,9 @@
 | upper | `CompactnessConjecture.proposedFamilyFree_sixteenth_power_host_bound` | 不含禁用族成员的 n 点图，边数的 16 次方 ≤ C·n²¹ | 93（42 / 51） | 2,961 | 2 处 |
 | lower | `CompactnessConjecture.proposedFamily_uniformMemberLower` | 禁用族的每个成员的极值数 ≥ c·n^(4/3) | 120（67 / 53） | 3,914 | 3 处 |
 | entropy | `TwoDegenerateGraphs.pairCoordinateConditionalEntropy_empirical_bound` | 一个坐标的条件熵，被经验不一致率与二元熵的组合控制 | 31（14 / 17） | 1,446 | 2 处 |
+| degeneracy（第二轮） | `TwoDegenerateGraphs.twoDegenerateExtremalCounterexample`（标题定理本身） | 存在连通、二部、2-退化、两侧都有度数 > 2 的顶点的图 H，ex(n,H) ≥ c·n^(3/2+ε) | 170 | 6,907 | 1 处（标题定理 `not_erdos_146`） |
 
-三块合计 8,321 行，占文件的一半。small-compactness 里说的四大块与这三个契约的对应：超饱和计数在 upper 里；辛几何的坐标计算与 W(q) 的计数都在 lower 里（两者只通过 `proposedFamily_uniformMemberLower` 被外面用到，所以是一个契约）；熵估计是 entropy。文件的第二个开发的其余部分（约 6,700 行）被标题定理 `twoDegenerateExtremalCounterexample` 本身支配，没有更小的单定理接口，这一轮没有动。
+三块合计 8,321 行，占文件的一半。small-compactness 里说的四大块与这三个契约的对应：超饱和计数在 upper 里；辛几何的坐标计算与 W(q) 的计数都在 lower 里（两者只通过 `proposedFamily_uniformMemberLower` 被外面用到，所以是一个契约）；熵估计是 entropy。文件的第二个开发的其余部分（约 6,700 行）被标题定理 `twoDegenerateExtremalCounterexample` 本身支配，没有更小的单定理接口，第一轮没有动；第二轮把它整个作为第四块 degeneracy，契约就是这条标题定理（基线是三块合并后的文件）。
 
 ## 结果
 
@@ -45,7 +46,8 @@
 | entropy | 1,446 → 223 | 31 → 2 | 6.5 | 52 分钟 | 29.3 万 | 7 / 约 30 | 对经验权重直接证，不经独立权重再转移；不用磨光 | 数学本身 |
 | upper | 2,961 → 706 | 93 → 32 | 4.2 | 63 分钟 | 31.8 万 | 7 / 约 22 | 计数重组：顶点覆盖、一步幂平均、一个单射 | 陈述里固定的编码，不是数学也不是预算 |
 | lower | 3,914 → 488 | 120 → 36 | 8.0 | 54 分钟 | 35.6 万 | 6 / 约 25 | 宿主图从 W(q) 换成 D(3,q) | 结构性原因，不是预算 |
-| 合计 | 8,321 → 1,417 | 244 → 70 | 5.9 | 169 分钟（两个并行，墙钟 1 小时 46 分钟） | 96.7 万 | | | |
+| degeneracy（就近停止，未做完） | 6,907 → 3,779 | 170 → 162 | 1.83 | 约 58 分钟后被用量上限截断 | 未知（运行在报错中结束） | 10 次块闸门（基线 + 9 个存档阶段） | 九处局部重写：乘积权重计数、二项众数界、按配对类型的不一致率、H-自由性拆成顶层引理、一次算完的二阶矩等 | 没有判断：用户要求停在这里，最后几步每步仍去掉 130–200 行 |
+| 前三块合计 | 8,321 → 1,417 | 244 → 70 | 5.9 | 169 分钟（两个并行，墙钟 1 小时 46 分钟） | 96.7 万 | | | |
 
 行数含空行与注释；用时与 token 是改写代理一次运行的全部消耗（Claude Opus 5.5 子代理，每块一个）。三次运行的提示词结构相同；lower 启动得晚，提示里多了一句“另外两块的运行都发现原证明绕了路，更直接的论证短几倍”，entropy 与 upper 没有这句。对照：此前对全文件的一次运行，2 小时 49 分钟、40.4 万 token，17,236 → 15,844 代码行。
 
@@ -59,12 +61,30 @@
 | + entropy | 15,494 | 14,636 | 202 | 244 | 91 | 111,356 | 135 | 过 |
 | + upper | 13,239 | 12,427 | 187 | 204 | 87 | 98,169 | 97 | 过 |
 | + lower | 9,813 | 9,054 | 151 | 156 | 71 | 76,627 | 95 | 过 |
+| + degeneracy（2026-11-27 收尾） | 6,685 | 5,904 | 164 | 136 | 85 | 62,027 | 48 | 过 |
 
-从上游文件算起：17,236 → 9,054 代码行（1.90 倍），定理 656 → 151（4.3 倍），定义 273 → 156。
+从上游文件算起：三块合并后 17,236 → 9,054 代码行（1.90 倍），定理 656 → 151（4.3 倍），定义 273 → 156；四块合并后 17,236 → 5,904 代码行（2.92 倍），定理 656 → 164，定义 273 → 136。定理数在第四块里变多，是因为长证明里嵌套的 `have` 被提成了顶层引理。
 
-**第二方检查（2026-11-27）。** 另一个会话拿发布的合并文件独立检查：新建一个 Lake 工程（Lean v4.33.1、Mathlib `0df444a3`），不联网构建通过（8,711 个任务，1 分 47 秒）；用它自己写的指纹工具，在两个上游 Challenge 模块与结果文件上对五条标题定理算陈述指纹，输出逐行相同（16 + 6 个项目内常量）；`#print axioms` 对五条标题定理都只给出三条标准公理。这项检查针对标题定理；三个契约定理的指纹只由本实验的块闸门检查。完整指标在 [`metrics.jsonl`](metrics.jsonl)；文件、许可与改动说明在 [`result/`](result/)。
+**第二方检查（2026-11-27）。** 另一个会话拿发布的合并文件独立检查：新建一个 Lake 工程（Lean v4.33.1、Mathlib `0df444a3`），不联网构建通过（8,711 个任务，1 分 47 秒）；用它自己写的指纹工具，在两个上游 Challenge 模块与结果文件上对五条标题定理算陈述指纹，输出逐行相同（16 + 6 个项目内常量）；`#print axioms` 对五条标题定理都只给出三条标准公理。这项检查针对标题定理；三个契约定理的指纹只由本实验的块闸门检查。这项检查做的是三块合并后的版本（9,054 代码行）；`result/` 里现在是四块合并后的版本，只过了本实验自己的闸门，没有做第二方检查。完整指标在 [`metrics.jsonl`](metrics.jsonl)；文件、许可与改动说明在 [`result/`](result/)。
 
-剩下的 9,813 行里，三块占 1,417 行；块外的 8,396 行没有动，其中约 6,660 行是第二个开发的其余部分，它被标题定理 `twoDegenerateExtremalCounterexample` 本身支配（该定理的证明 3,691 行），没有更小的单定理接口。要继续，得先在那条长证明内部切出接口。
+三块合并后剩下的 9,813 行里，三块占 1,417 行；块外的 8,396 行没有动，其中约 6,900 行是第二个开发的其余部分，它被标题定理 `twoDegenerateExtremalCounterexample` 本身支配（该定理的证明 3,691 行），没有更小的单定理接口。第二轮把这部分整体作为第四块（见下面的 degeneracy 一节）。
+
+### degeneracy：6,907 → 3,779 行（就近停止，未做完）
+
+契约是标题定理 `twoDegenerateExtremalCounterexample` 本身。H 是“配对图”（第 0 层是 `Fin L`，第 i+1 层是第 i 层的二元子集，连向自己的两个成员）；下界的宿主是超立方体的二部双图（汉明距离 ≤ τd 相连），每个顶点以 p = 2^(−βd) 独立保留，用一个熵不等式逐层伸缩求和，证明保留下来的图不含 H。日志原样在 [`degeneracy-log.md`](degeneracy-log.md)。
+
+运行从 2026-11-26 12:10 开始，做了九个存档阶段，每个都过块闸门（6,907 → 6,244 → 5,923 → 5,433 → 4,883 → 4,438 → 4,231 → 4,080 → 3,948 → 3,779）。约 13:08 被账户的用量上限截断（HTTP 429），离第九个闸门两分钟；之后它只在一个未跟踪的草稿文件里试了一条新引理，没有过闸门，不在结果里。
+
+| 原来的做法 | 换成 |
+|---|---|
+| 低熵子数组的个数：类型方法，显式的轮廓类与一串等价（约 420 + 466 行） | 乘积权重：对每个轮廓 θ，乘积分布 Q_θ 总和为 1，且 Q_{profile(y)}(y) = 2^(−C·ΣH_i(y))；四条引理约 170 行 |
+| 二项众数界 C(n,k) ≥ exp(n·h(k/n))/(n+1)：四层嵌套的单调性（370 行） | 一条 85 行的引理：一个比值恒等式给单峰，`add_pow` 给总和 |
+| 平均不一致率：带无放回质量的“核”结构上的期望（434 行） | 直接定义成熵不等式要用的那个式子；对一对坐标逐情形 4 行的恒等式再求和 |
+| H-自由性：746 行的嵌套包装，每层重述 20 行假设 | 四条顶层引理加约 200 行的组装 |
+| 边数下尾的 Chebyshev：方差 583 行 | 二阶矩一次算完（150 行），模块构建从 75 秒降到 30 秒 |
+| 坏层的并界、配对类型的计数、两侧度数 > 2、侧引理与连通性 | 各压成一两条短引理（302 → 95、220 → 70、200 → 70、138 → 35、97 → 30 行） |
+
+**判断：没有判断。** 这一块是按用户要求就近停止的，不是压不动、也不是想法用完：最后几个阶段每个仍去掉 130–200 行，期望保留边数（约 550 行的基线）、坏层的计数与总组装还没有重写。数学骨架没有换（九处都是同一个论证的更短证明）。
 
 ### lower：3,914 → 488 行
 

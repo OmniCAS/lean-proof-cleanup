@@ -1,8 +1,8 @@
 # large-navierstokes：50 万行的多文件生成开发，分阶段压缩
 
-**Summary (English).** The staged process on `openai/NavierStokesAndEuler` (model-generated, Apache-2.0, 2,657 modules, 498,912 code lines, 38,084 theorems; four headline theorems fixed by upstream challenge files), run on the build server. Two stages are done and gated on the whole project: pruning what the headline theorems do not reach (38,084 → 28,746 theorems, 498,912 → 386,279 code lines) and unrolling single-use lemmas module by module (28,746 → 22,005 theorems, code lines unchanged, longest proof 185 → 811 lines, clean build 17.9 → 19.2 minutes). Together: 1.29× in code lines, 1.73× in theorems, all of the line reduction from pruning. The stages that need the mathematics are run on sub-developments with a one-statement contract, chosen from the dominator tree of the declaration graph; three are set up and their rewriting runs are recorded here as they finish. The first (`pulse`) went from 2,035 to 1,512 lines in 99 minutes (1.35×): its estimates are tight and no shorter route was found, in contrast to the 4–8× of the single-file blocks. The second (`matching`) went from 1,571 to 937 lines in 61 minutes (1.68×), by deliberately crude bounds and by reusing lemmas the project already had. The first also showed that dead code left over from pruning pins statements inside a block; the block tool now puts such dead users into the block. The text is in Chinese.
+**Summary (English).** The staged process on `openai/NavierStokesAndEuler` (model-generated, Apache-2.0, 2,657 modules, 498,912 code lines, 38,084 theorems; four headline theorems fixed by upstream challenge files), run on the build server. Two stages are done and gated on the whole project: pruning what the headline theorems do not reach (38,084 → 28,746 theorems, 498,912 → 386,279 code lines) and unrolling single-use lemmas module by module (28,746 → 22,005 theorems, code lines unchanged, longest proof 185 → 811 lines, clean build 17.9 → 19.2 minutes). Together: 1.29× in code lines, 1.73× in theorems, all of the line reduction from pruning. The stages that need the mathematics are run on sub-developments with a one-statement contract, chosen from the dominator tree of the declaration graph; three are set up and their rewriting runs are recorded here as they finish. The first (`pulse`) went from 2,035 to 1,512 lines in 99 minutes (1.35×): its estimates are tight and no shorter route was found, in contrast to the 4–8× of the single-file blocks. The second (`matching`) went from 1,571 to 937 lines in 61 minutes (1.68×), by deliberately crude bounds and by reusing lemmas the project already had. The first also showed that dead code left over from pruning pins statements inside a block; the block tool now puts such dead users into the block. The third (`repair`) went from 3,501 to 2,199 lines (including 434 lines of dead users) in about 51 minutes before the run was cut off by a usage limit; at the user's request the experiment was closed at that point, so this block is unfinished, not exhausted. The three blocks were merged into the main copy without conflicts; a clean build of the whole project (19.1 minutes, 2,657 modules, no failures) and both headline gates pass. Three blocks are small against the whole: Navier–Stokes code lines 255,018 → 252,604. The text is in Chinese.
 
-状态：阶段 1、2 **完成并过闸门**；按块改写（阶段 3–5）**进行中**，两块已完成（2026-11-27）。
+状态：阶段 1、2 **完成并过闸门**；按块改写（阶段 3–5）三块已做（pulse、matching 完成；repair 在运行被用量上限截断后按用户要求就近停止），三块合并进主副本后清空重建并过两个标题闸门的结果见“三块合并后”一节（2026-11-27）。
 
 ## 结论（到阶段 2 为止）
 
@@ -96,7 +96,7 @@
 |---|---|---|---|---|---|---|---|
 | pulse | 2,035 → 1,512 | 98 → 95 | 1.35 | 99 分钟 | 41.2 万 | 9 / 24 / 4 | 数学本身；另有 6 条陈述被块外的死代码钉住 |
 | matching | 1,571 → 937 | 51 → 29 | 1.68 | 61 分钟 | 41.9 万 | 6 / 约 14 / 3 | 数学本身（13 个具体参数积分的导数界，两种情形下一致的种子界） |
-| repair | 进行中（块含 7 个死声明，共 3,501 行） | | | | | | |
+| repair（就近停止，未做完） | 3,501 → 2,199（含 7 个死声明、434 行；活的部分 3,067 → 2,199） | 130 → 未统计 | 1.59（活的部分 1.39） | 约 51 分钟后被用量上限截断 | 未知（运行在报错中结束） | 至少 5 次块闸门（块内 4 个存档阶段 + 收尾时 1 次） | 没有判断：用户要求停在这里，每步仍去掉 100–430 行 |
 
 ### pulse：2,035 → 1,512 行
 
@@ -128,6 +128,22 @@
 
 **判断：剩下的压不动是数学本身长，不是预算**（三小时用了约 1 小时）。还能省的是打磨，估计 50–100 行。
 
+### repair：3,501 → 2,199 行（就近停止，未做完）
+
+契约：在整数频率 N 的径向调制、加上在预留小块里做的五行矩修复之后，修复后的剖面在窗口上与之后的名义小块上都落在真正的锥里，小块之后的五个历史量等于名义值，小块外的芽不变。日志在 [`repair-log.md`](repair-log.md)（第 4、5 步与收尾一节是收尾时根据服务器上的提交历史补的）。
+
+| 原来的做法 | 换成 |
+|---|---|
+| 7 个用到块内声明的死声明（434 行） | 删掉（`--free-dead-users` 把它们划进了块） |
+| 锥条件：数据坐标上库存映射的 Lipschitz 界（凸集上的中值定理）、三条稳定性引理、名义小块上剪切商的扰动估计、两层整数阈值的记账 | 一个紧性论证：（点、12 个数据坐标、两个剪切）落在真锥里的集合是开集，名义元组构成两个紧像，一次 `IsCompact.exists_cthickening_subset_open` 给出一个容差 |
+| 一般的带尺度 Faà di Bruno 估计（102 行） | 契约只用到系数曲线的一阶射流，链式法则直接给界 |
+| 历史量的恢复：第二套平行的积分计算 | 把已经证过的“修复后的历史 − 名义值 = 窗口差 + 小块差”提成定理，恢复是它的短推论 |
+| 三条 `*_eta_jets` 引理 | 删掉，用处改短 |
+
+存档阶段：3,060、2,627、约 2,456（`block-repair-3`）、2,313、2,199 行。前四个在运行中过了块闸门；最后一个在运行被截断时还没提交（最后一次构建通过，没有过闸门），收尾时原样跑了一次完整块闸门并通过（整库增量构建 409 秒、0 警告，块用户所在的 5 个模块构建通过，契约指纹不变，改动都在块内），提交为 `block-repair-final`。
+
+**判断：没有判断。** 运行在约 51 分钟时被账户用量上限截断（2026-11-26 13:08 CST 前后），之后按用户要求就近停止；这不是压不动，也不是想法用完。
+
 ### 一个新问题：残留的死代码会钉住块内的陈述
 
 pulse 的运行发现，块内有 5 个声明（加上一个私有引理用到的定义）的陈述改不得：块外还有代码在用它们。按支配树的定义这不该发生。核对声明图以后：这些使用者都是**标题定理到不了的声明**，是阶段 1 保守保留下来的（带属性的、实例、名字仍被提到的、修复时恢复的，共 4,132 个）。它们不在标题定理的闭包里，支配树看不见；但它们所在的模块还要编译，所以被它们提到的陈述就动不了。
@@ -139,6 +155,17 @@ pulse 的运行发现，块内有 5 个声明（加上一个私有引理用到�
 | 三个块里被这样钉住的声明 | pulse 5 / 98，matching 1 / 51，repair 17 / 123 |
 
 处理：[`dominators.py`](../../scripts/refold/dominators.py) 加了 `--free-dead-users`，把“不可达、且直接或间接用到块内声明”的声明也划进块里，改写时可以改也可以删；块闸门相应地多构建这些声明所在的模块。repair 块按这个办法重新生成：多划入 7 个死声明（434 行），原先被钉住的 17 条陈述全部放开，块变成 130 个声明、3,501 行。pulse 与 matching 是在没有这个选项时跑的。更彻底的办法是在阶段 1 再做一遍更细的删除，把这 4,132 个残留清掉；没有做。
+
+### 三块合并后（2026-11-27 收尾）
+
+服务器主副本从 `s2-unroll`（干净）依次 `--no-ff` 合并 `block-pulse-final`、`block-matching-final`、`block-repair-final`，三块改的 15 个文件互不重叠，没有冲突；之后只删工程自己的构建产物（依赖与 Mathlib 的构建保留），清空重建整库，再跑两个标题闸门。标签 `s3-blocks`。
+
+| | 代码行（NS / Euler / 合计） | 含空行的总行数（NS） | 定理（源码，NS） | 定义（源码，NS） | 清空后整库构建 | 闸门 ns / euler |
+|---|---|---|---|---|---|---|
+| 阶段 2（`s2-unroll`） | 255,018 / 131,411 / 386,429 | 317,426 | 14,410 | 6,516 | 1,149 秒，6.4 核·时，最慢模块 183 秒 | 过 / 过 |
+| 三块合并后（`s3-blocks`） | 252,604 / 131,411 / 384,015 | 314,967 | 14,393 | 6,494 | 1,143 秒，6.4 核·时，最慢模块 189 秒，单进程最大 7.0 GB | 过 / 过 |
+
+这张表的定理与定义是源码口径（`theorem` / `def` 关键字计数），与上面“各阶段”表里从环境数的口径不同；合并后没有重算声明图。块行（含空行与注释）三块合计 7,107 → 4,648（pulse 2,035 → 1,512、matching 1,571 → 937、repair 3,501 → 2,199）。Euler 没有块，一行未动。
 
 ## 机器成本（阶段 1、2）
 

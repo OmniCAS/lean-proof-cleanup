@@ -22,9 +22,9 @@
 | 规模 \ 来源 | 模型生成的证明（单文件） | 模型生成的大型开发（多文件） |
 |---|---|---|
 | 单个文件，约 3 千行 | [small-ramsey](small-ramsey/README.md)：**完成**，2,902 → 589 代码行，96 → 9 条定理 | — |
-| 单个文件，约 1.7 万行 | [small-compactness](small-compactness/README.md)：**完成**，17,236 → 15,844 代码行，656 → 214 条定理。[block-contracts](block-contracts/README.md)：在它的结果上固定三个大块的契约、逐块专门改写，**完成**，15,844 → 9,054 代码行，214 → 151 条定理 | — |
+| 单个文件，约 1.7 万行 | [small-compactness](small-compactness/README.md)：**完成**，17,236 → 15,844 代码行，656 → 214 条定理。[block-contracts](block-contracts/README.md)：在它的结果上固定三个大块的契约、逐块专门改写，**完成**，15,844 → 9,054 代码行，214 → 151 条定理；第四块按用户要求就近停止后合并，5,904 代码行 | — |
 | 单个文件，约 3.4 万行 | [medium-nonsofic](medium-nonsofic/README.md)：**进行中** | — |
-| 仓库，数十万行 | — | [large-assessment](large-assessment/README.md)：两个候选的整库构建、依赖图与取舍，**完成**。[large-navierstokes](large-navierstokes/README.md)：选定的对象（50 万代码行），阶段 1、2 **完成**，498,912 → 386,429 代码行，38,084 → 22,005 条定理；按块改写**进行中** |
+| 仓库，数十万行 | — | [large-assessment](large-assessment/README.md)：两个候选的整库构建、依赖图与取舍，**完成**。[large-navierstokes](large-navierstokes/README.md)：选定的对象（50 万代码行），阶段 1、2 **完成**，498,912 → 386,429 代码行，38,084 → 22,005 条定理；按块改写三块已合并（repair 就近停止），清空重建与两个标题闸门通过，384,015 代码行 |
 
 参照案例（大仓库 × 模型生成的大型开发，一千多万行）在 [`../cases/rh/`](../cases/rh/README.md)；它是别人做的重写，这里的实验是我们自己做、自己量的。
 

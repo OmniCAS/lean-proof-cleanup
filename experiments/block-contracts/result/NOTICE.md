@@ -8,7 +8,7 @@ Version 2.0 (see `LICENSE` in this directory, copied unchanged from that reposit
 Changes made. First, all the changes of the earlier experiment, listed in
 `../../small-compactness/result/NOTICE.md` (the file published there is the starting point of
 this one). Then, in the experiment described in `../README.md`, three blocks of the file were
-rewritten, each behind one theorem whose name and statement were kept:
+rewritten, each behind one theorem whose name and statement were kept, and then a fourth:
 
 - behind `TwoDegenerateGraphs.pairCoordinateConditionalEntropy_empirical_bound`: the proof through
   independent weights, a transfer to sampling without replacement with error terms, and a smoothing
@@ -22,24 +22,31 @@ rewritten, each behind one theorem whose name and statement were kept:
 - behind `CompactnessConjecture.proposedFamily_uniformMemberLower`: the host graph, previously the
   incidence graph of the symplectic generalised quadrangle W(q) with points and lines as submodules,
   was replaced by the algebraic graph D(3,q) on triples of field elements, with the avoidance of the
-  forbidden quotients proved by polynomial identities; 120 declarations became 36.
+  forbidden quotients proved by polynomial identities; 120 declarations became 36;
+- behind the headline theorem `TwoDegenerateGraphs.twoDegenerateExtremalCounterexample` itself (the
+  rest of the second development; partial, stopped at the user's request): the same argument with
+  shorter proofs in nine places, among them a product-weight count of low-entropy child arrays in
+  place of explicit profile classes, a direct binomial mode bound, the parent-child disagreement
+  defined by the formula the entropy inequality uses, the H-freeness proof as top-level lemmas, and
+  a one-pass second moment in the Chebyshev bound; 170 declarations became 162.
 
-Nothing outside these three blocks was changed. The five headline theorems
+Nothing outside these four blocks was changed. The five headline theorems
 (`CompactnessConjecture.not_erdos_180`,
 `CompactnessConjecture.quantitativeCompactnessCounterexample`,
 `CompactnessConjecture.compactnessCounterexample_bigO`,
 `TwoDegenerateGraphs.twoDegenerateExtremalCounterexample`, `TwoDegenerateGraphs.not_erdos_146`)
 keep their names and statements, and the definitions of the two upstream challenge files keep
 their text. The file went from 16,717 lines with 214 theorems to 9,813 lines with 151 theorems
+after three blocks and to 6,685 lines (5,904 code lines) with 164 theorems after the fourth
 (upstream: 18,588 lines with 656 theorems).
 
 The file was checked with Lean v4.33.1 and Mathlib `0df444a360eaa60ab8c11dca51a86af692955474`
 (the upstream repository pins Lean v4.32.0): it builds offline without errors, the headline
-theorems and the three contract theorems depend only on `propext`, `Classical.choice` and
+theorems and the contract theorems depend only on `propext`, `Classical.choice` and
 `Quot.sound`, the statements of the headline theorems, together with the definitions they mention,
 are structurally identical to those of the upstream challenge files
 `ComparatorChallenges/J_CompactnessConjecture.lean` and
-`ComparatorChallenges/J_TwoDegenerateGraphs.lean`, and the statements of the three contract
+`ComparatorChallenges/J_TwoDegenerateGraphs.lean`, and the statements of the contract
 theorems are structurally identical to those in the starting file. No independent kernel replay was
 run, and the mathematics has not been reviewed by a person: the new arguments were written by a
 language model and are accepted here only because Lean checks them.
