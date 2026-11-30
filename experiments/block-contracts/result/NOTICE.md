@@ -24,11 +24,16 @@ rewritten, each behind one theorem whose name and statement were kept, and then 
   was replaced by the algebraic graph D(3,q) on triples of field elements, with the avoidance of the
   forbidden quotients proved by polynomial identities; 120 declarations became 36;
 - behind the headline theorem `TwoDegenerateGraphs.twoDegenerateExtremalCounterexample` itself (the
-  rest of the second development; partial, stopped at the user's request): the same argument with
-  shorter proofs in nine places, among them a product-weight count of low-entropy child arrays in
-  place of explicit profile classes, a direct binomial mode bound, the parent-child disagreement
-  defined by the formula the entropy inequality uses, the H-freeness proof as top-level lemmas, and
-  a one-pass second moment in the Chebyshev bound; 170 declarations became 162.
+  rest of the second development): the same argument with shorter proofs in fifteen places, among
+  them a product-weight count of low-entropy child arrays in place of explicit profile classes, a
+  direct binomial mode bound, the parent-child disagreement defined by the formula the entropy
+  inequality uses, the H-freeness proof and the existence of a dense H-free retained host as
+  top-level lemmas, a one-pass second moment in the Chebyshev bound, an injection in place of a
+  bijection in the edge count, and a short assembly of the headline proof; about 170 declarations
+  became about 156, and 6,907 lines became 2,749. The statement of
+  `pairCoordinateConditionalEntropy_empirical_bound`, which lies inside this block, was changed
+  here (the disagreement term is now defined by pair type). One definition left unused by this
+  rewrite was removed afterwards.
 
 Nothing outside these four blocks was changed. The five headline theorems
 (`CompactnessConjecture.not_erdos_180`,
@@ -37,7 +42,7 @@ Nothing outside these four blocks was changed. The five headline theorems
 `TwoDegenerateGraphs.twoDegenerateExtremalCounterexample`, `TwoDegenerateGraphs.not_erdos_146`)
 keep their names and statements, and the definitions of the two upstream challenge files keep
 their text. The file went from 16,717 lines with 214 theorems to 9,813 lines with 151 theorems
-after three blocks and to 6,685 lines (5,904 code lines) with 164 theorems after the fourth
+after three blocks and to 5,649 lines (4,866 code lines) with 165 theorems after the fourth
 (upstream: 18,588 lines with 656 theorems).
 
 The file was checked with Lean v4.33.1 and Mathlib `0df444a360eaa60ab8c11dca51a86af692955474`
@@ -47,6 +52,8 @@ theorems and the contract theorems depend only on `propext`, `Classical.choice` 
 are structurally identical to those of the upstream challenge files
 `ComparatorChallenges/J_CompactnessConjecture.lean` and
 `ComparatorChallenges/J_TwoDegenerateGraphs.lean`, and the statements of the contract
-theorems are structurally identical to those in the starting file. No independent kernel replay was
+theorems of the upper-bound and lower-bound blocks are structurally identical to those in the
+starting file (the fourth block's contract is a headline theorem; the entropy block's contract
+was changed inside the fourth block, as said above). No independent kernel replay was
 run, and the mathematics has not been reviewed by a person: the new arguments were written by a
 language model and are accepted here only because Lean checks them.

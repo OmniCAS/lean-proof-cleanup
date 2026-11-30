@@ -2827,12 +2827,6 @@ noncomputable def withoutReplacementBinaryPairMass
     ((parentCount : ℝ) * ((parentCount : ℝ) - 1))
 
 
-noncomputable def withoutReplacementBinaryPairExpectation
-    (parentCount oneCount : ℕ) (f : Bool → Bool → ℝ) : ℝ :=
-  ∑ left : Bool, ∑ right : Bool,
-    withoutReplacementBinaryPairMass parentCount oneCount left right *
-      f left right
-
 
 theorem certifiedWindowWidth_pos : 0 < certifiedWindowWidth := by
   have certificate_ratio_one_lt : (1 : ℝ) < (97 + 56 * Real.sqrt 3) / 192 := by
@@ -3004,97 +2998,36 @@ theorem exists_entropy_exclusion_base :
         (L : ℝ) +
             3 * logTwo ((L.choose 2 + 1 : ℕ) : ℝ) -
               entropySlack * (L.choose 2 : ℝ) < -1 := by
-  have entropySlack_pos : 0 < entropySlack := by
-    unfold entropySlack
-    exact div_pos certifiedWindowWidth_pos (by norm_num)
-  have logTwo_pairLayer_card_add_one_le (L : ℕ) (hL : 2 ≤ L) :
-      logTwo ((L.choose 2 + 1 : ℕ) : ℝ) ≤
-        2 * (L : ℝ) / Real.log 2 := by
-    let x : ℝ := ((L.choose 2 + 1 : ℕ) : ℝ)
-    have hxpos : 0 < x := by grind
-    have hLreal : (2 : ℝ) ≤ L := by exact_mod_cast hL
-    have hchoose : (L.choose 2 : ℝ) = (L : ℝ) * ((L : ℝ) - 1) / 2 := Nat.cast_choose_two ℝ L
-    have hxle : x ≤ (L : ℝ) ^ 2 := by grind
-    have hsqrt : Real.sqrt x ≤ (L : ℝ) := by
-      have hsq := Real.sq_sqrt hxpos.le
-      have hsqrt_nonneg := Real.sqrt_nonneg x
-      nlinarith
-    have hlog : Real.log x ≤ 2 * Real.sqrt x := by
-      have hbound := Real.log_le_rpow_div hxpos.le
-        (show (0 : ℝ) < 1 / 2 by norm_num)
-      rw [← Real.sqrt_eq_rpow] at hbound
-      norm_num at hbound
-      linarith
-    change Real.log x / Real.log 2 ≤ 2 * (L : ℝ) / Real.log 2
-    apply (div_le_div_iff_of_pos_right log_two_pos).mpr
+  have hs : 0 < entropySlack := div_pos certifiedWindowWidth_pos (by norm_num)
+  have hinv := tendsto_one_div_atTop_nhds_zero_nat (𝕜 := ℝ)
+  have herr : Tendsto empiricalEntropyError atTop (𝓝 0) := by
+    have := ((tendsto_const_nhds (x := 1 + logTwo 3)).mul hinv).add
+      (((binaryEntropy_continuous.tendsto 0).comp hinv).div_const 2)
+    refine (by simpa using this : Tendsto (fun L : ℕ => (1 + logTwo 3) * (1 / (L : ℝ)) +
+      binaryEntropy (1 / (L : ℝ)) / 2) atTop (𝓝 0)).congr fun L => ?_
+    simp [empiricalEntropyError, div_eq_mul_inv]
+  set C : ℝ := 1 + 6 / Real.log 2
+  obtain ⟨N, hN⟩ := exists_nat_gt (4 * (C + entropySlack + 1) / entropySlack)
+  obtain ⟨L₀, hL₀⟩ := eventually_atTop.1 ((herr.eventually (gt_mem_nhds hs)).and
+    ((eventually_ge_atTop 4).and (eventually_ge_atTop N)))
+  refine ⟨max L₀ 4, le_max_right _ _, fun L hL => ?_⟩
+  obtain ⟨h1, h4, hNL⟩ := hL₀ L (le_of_max_le_left hL)
+  refine ⟨h1, ?_⟩
+  have hL4 : (4 : ℝ) ≤ L := by exact_mod_cast h4
+  have hch : (L.choose 2 : ℝ) = L * (L - 1) / 2 := Nat.cast_choose_two ℝ L
+  have hlog : logTwo ((L.choose 2 + 1 : ℕ) : ℝ) ≤ 2 * L / Real.log 2 := by
+    unfold logTwo
+    gcongr
+    calc Real.log ((L.choose 2 + 1 : ℕ) : ℝ) ≤ Real.log ((L : ℝ) ^ 2) :=
+          Real.log_le_log (by positivity) (by push_cast; rw [hch]; nlinarith)
+      _ = 2 * Real.log L := by rw [Real.log_pow]; norm_num
+      _ ≤ 2 * L := by linarith [Real.log_le_sub_one_of_pos (by linarith : (0 : ℝ) < L)]
+  have hbig : 4 * (C + entropySlack + 1) < entropySlack * L := by
+    have := (div_lt_iff₀ hs).mp (hN.trans_le (Nat.cast_le.mpr hNL))
     linarith
-  have exists_empiricalEntropyError_base :
-      ∃ L₀ : ℕ, 4 ≤ L₀ ∧
-        ∀ L : ℕ, L₀ ≤ L → empiricalEntropyError L < entropySlack := by
-    have empiricalEntropyError_tendsto_zero :
-        Filter.Tendsto empiricalEntropyError Filter.atTop (nhds 0) := by
-      have hinv : Filter.Tendsto (fun L : ℕ => 1 / (L : ℝ)) Filter.atTop (nhds 0) :=
-        tendsto_one_div_atTop_nhds_zero_nat
-      have hfirst :
-          Filter.Tendsto
-            (fun L : ℕ => (1 + logTwo 3) / (L : ℝ))
-            Filter.atTop (nhds 0) := by
-        have hconst :
-            Filter.Tendsto (fun _ : ℕ => 1 + logTwo 3)
-              Filter.atTop (nhds (1 + logTwo 3)) :=
-          tendsto_const_nhds
-        simpa [div_eq_mul_inv] using hconst.mul hinv
-      have hentropy :
-          Filter.Tendsto
-            (fun L : ℕ => binaryEntropy (1 / (L : ℝ)))
-            Filter.atTop (nhds 0) := by
-        have hcontinuous := binaryEntropy_continuous.continuousAt.tendsto.comp hinv
-        rw [binaryEntropy_zero] at hcontinuous
-        refine hcontinuous.congr' ?_
-        filter_upwards [] with L
-        rfl
-      change Filter.Tendsto
-        (fun L : ℕ => (1 + logTwo 3) / (L : ℝ) +
-          binaryEntropy (1 / (L : ℝ)) / 2)
-        Filter.atTop (nhds 0)
-      simpa using hfirst.add (hentropy.div_const 2)
-    have heventually : ∀ᶠ L : ℕ in Filter.atTop, empiricalEntropyError L < entropySlack :=
-      (tendsto_order.1 empiricalEntropyError_tendsto_zero).2
-        entropySlack entropySlack_pos
-    obtain ⟨L₀, hL₀⟩ := (Filter.eventually_atTop.1 heventually)
-    refine ⟨max 4 L₀, le_max_left _ _, ?_⟩
-    intro L hL
-    exact hL₀ L ((le_max_right 4 L₀).trans hL)
-  obtain ⟨Lerror, _, herror⟩ := exists_empiricalEntropyError_base
-  let C : ℝ := 1 + 6 / Real.log 2
-  obtain ⟨N, hN⟩ :=
-    exists_nat_gt (4 * (C + entropySlack + 1) / entropySlack)
-  refine ⟨max 4 (max Lerror N), le_max_left _ _, ?_⟩
-  intro L hL
-  have hrest : max Lerror N ≤ L :=
-    (le_max_right 4 (max Lerror N)).trans hL
-  have herrorL : Lerror ≤ L := (le_max_left Lerror N).trans hrest
-  have hNL : N ≤ L := (le_max_right Lerror N).trans hrest
-  refine ⟨herror L herrorL, ?_⟩
-  have hLfour : 4 ≤ L :=
-    (le_max_left 4 (max Lerror N)).trans hL
-  have hLreal : (4 : ℝ) ≤ L := by exact_mod_cast hLfour
-  have hLpos : 0 < (L : ℝ) := by linarith
-  have hNreal : (N : ℝ) ≤ L := by exact_mod_cast hNL
-  have hthreshold : 4 * (C + entropySlack + 1) / entropySlack < (L : ℝ) :=
-    hN.trans_le hNreal
-  have hbig : 4 * (C + entropySlack + 1) < entropySlack * (L : ℝ) := by
-    have h := (div_lt_iff₀ entropySlack_pos).mp hthreshold
-    nlinarith
-  have hscaled := mul_lt_mul_of_pos_right hbig hLpos
-  have hlog := logTwo_pairLayer_card_add_one_le L (by omega)
-  have hlinear :
-      (L : ℝ) + 3 * logTwo ((L.choose 2 + 1 : ℕ) : ℝ) ≤
-        C * (L : ℝ) := by grind
-  have hchoose : (L.choose 2 : ℝ) = (L : ℝ) * ((L : ℝ) - 1) / 2 :=
-    Nat.cast_choose_two ℝ L
-  rw [hchoose]
-  nlinarith [mul_pos entropySlack_pos hLpos]
+  have h6 : 3 * (2 * (L : ℝ) / Real.log 2) = (C - 1) * L := by simp only [C]; ring
+  rw [hch]
+  nlinarith [mul_lt_mul_of_pos_right hbig (by linarith : (0 : ℝ) < L)]
 
 theorem exists_entropy_exclusion_depth :
     ∃ depth : ℕ, 0 < depth ∧
@@ -4105,39 +4038,14 @@ theorem exp_mul_div_nat_succ_tendsto_atTop
         Real.exp (rate * (dimension : ℝ)) /
           ((dimension + 1 : ℕ) : ℝ))
       atTop atTop := by
-  have hquotient :
-      Tendsto
-        (fun dimension : ℕ =>
-          Real.exp (rate * (dimension : ℝ)) / (dimension : ℝ))
-        atTop atTop := by
-    have htendsto :=
-      (tendsto_exp_mul_div_rpow_atTop 1 rate hrate).comp
-        tendsto_natCast_atTop_atTop
-    refine htendsto.congr' ?_
-    filter_upwards [] with dimension
-    simp [Function.comp_apply]
-  have hhalf :
-      Tendsto
-        (fun dimension : ℕ =>
-          (1 / 2 : ℝ) *
-            (Real.exp (rate * (dimension : ℝ)) / (dimension : ℝ)))
-        atTop atTop :=
-    hquotient.const_mul_atTop (by norm_num)
-  apply tendsto_atTop_mono' atTop _ hhalf
-  filter_upwards [Filter.eventually_ge_atTop 1] with dimension hdimension
-  have hpositive : 0 < (dimension : ℝ) := by exact_mod_cast (show 0 < dimension by omega)
-  have hdimension_real : (1 : ℝ) ≤ (dimension : ℝ) := by exact_mod_cast hdimension
-  calc
-    (1 / 2 : ℝ) *
-        (Real.exp (rate * (dimension : ℝ)) / (dimension : ℝ)) =
-      Real.exp (rate * (dimension : ℝ)) /
-        (2 * (dimension : ℝ)) := by
-        ring
-    _ ≤ Real.exp (rate * (dimension : ℝ)) /
-        ((dimension + 1 : ℕ) : ℝ) := by
-      gcongr
-      push_cast
-      nlinarith
+  refine tendsto_atTop_mono' atTop ?_ ((((tendsto_exp_mul_div_rpow_atTop 1 rate hrate).comp
+    tendsto_natCast_atTop_atTop).const_mul_atTop (by norm_num : (0 : ℝ) < 1 / 2)))
+  filter_upwards [eventually_ge_atTop 1] with d hd
+  have : (1 : ℝ) ≤ d := by exact_mod_cast hd
+  simp only [Function.comp_apply, Real.rpow_one]
+  have he := Real.exp_pos (rate * d)
+  calc 1 / 2 * (Real.exp (rate * d) / d) = Real.exp (rate * d) / (2 * d) := by ring
+    _ ≤ _ := div_le_div_of_nonneg_left he.le (by positivity) (by push_cast; linarith)
 
 noncomputable def hammingRetentionParameter (dimension : ℕ) : unitInterval :=
   ⟨hammingRetentionProbability dimension,
@@ -4489,137 +4397,44 @@ theorem badPairLayersRetentionEvent_real_le
             (hparents layer) hdimension (hbase layer) side).le)
     _ = _ := by simp; ring
 
-noncomputable def hammingDifferenceSet {dimension : ℕ}
-    (u v : HammingWord dimension) : Finset (Fin dimension) := by
-  classical
-  exact Finset.univ.filter (fun coordinate => u coordinate ≠ v coordinate)
-
-noncomputable def hammingFlip {dimension : ℕ}
-    (u : HammingWord dimension) (coordinates : Finset (Fin dimension)) :
-    HammingWord dimension := by
-  classical
-  exact fun coordinate =>
-    if coordinate ∈ coordinates then !(u coordinate) else u coordinate
-
-theorem hammingDifferenceSet_flip {dimension : ℕ}
-    (u : HammingWord dimension) (coordinates : Finset (Fin dimension)) :
-    hammingDifferenceSet u (hammingFlip u coordinates) = coordinates := by
-  classical
-  ext coordinate
-  by_cases hcoordinate : coordinate ∈ coordinates
-  · simp [hammingDifferenceSet, hammingFlip, hcoordinate]
-  · simp [hammingDifferenceSet, hammingFlip, hcoordinate]
-
-theorem hammingFlip_differenceSet {dimension : ℕ}
-    (u v : HammingWord dimension) :
-    hammingFlip u (hammingDifferenceSet u v) = v := by
-  classical
-  funext coordinate
-  cases hu : u coordinate <;> cases hv : v coordinate <;>
-    simp [hammingFlip, hammingDifferenceSet, hu, hv]
-
-noncomputable def hammingBall (dimension radius : ℕ)
-    (u : HammingWord dimension) : Finset (HammingWord dimension) := by
-  classical
-  exact Finset.univ.filter (fun v => hammingDist u v ≤ radius)
-
-noncomputable def boundedDifferenceSets (dimension radius : ℕ) :
-    Finset (Finset (Fin dimension)) := by
-  classical
-  exact ((Finset.univ : Finset (Fin dimension)).powerset).filter
-    (fun coordinates => coordinates.card ≤ radius)
-
-noncomputable def hammingBallEquiv (dimension radius : ℕ)
-    (u : HammingWord dimension) :
-    ↥(hammingBall dimension radius u) ≃
-      ↥(boundedDifferenceSets dimension radius) := by
-  classical
-  refine
-    { toFun := fun v => ⟨hammingDifferenceSet u v.val, ?_⟩
-      invFun := fun coordinates =>
-        ⟨hammingFlip u coordinates.val, ?_⟩
-      left_inv := ?_
-      right_inv := ?_ }
-  · have hball : hammingDist u v.val ≤ radius := by
-      have hmembership : v.val ∈
-          (Finset.univ.filter
-            (fun w : HammingWord dimension => hammingDist u w ≤ radius)) := by
-        simpa only [hammingBall] using v.property
-      exact (Finset.mem_filter.mp hmembership).2
-    simp only [boundedDifferenceSets, Finset.mem_filter,
-      Finset.mem_powerset]
-    refine ⟨Finset.subset_univ _, ?_⟩
-    simpa [hammingDist, hammingDifferenceSet] using hball
-  · have hcoordinates : coordinates.val.card ≤ radius := by
-      have hmembership : coordinates.val ∈
-          (((Finset.univ : Finset (Fin dimension)).powerset).filter
-            (fun S => S.card ≤ radius)) := by
-        simpa only [boundedDifferenceSets] using coordinates.property
-      exact (Finset.mem_filter.mp hmembership).2
-    simp only [hammingBall, Finset.mem_filter, Finset.mem_univ, true_and]
-    change (hammingDifferenceSet u
-      (hammingFlip u coordinates.val)).card ≤ radius
-    simpa [hammingDifferenceSet_flip] using hcoordinates
-  · intro v
-    apply Subtype.ext
-    exact hammingFlip_differenceSet u v.val
-  · intro coordinates
-    apply Subtype.ext
-    exact hammingDifferenceSet_flip u coordinates.val
-
-theorem hammingBall_card (dimension radius : ℕ)
-    (u : HammingWord dimension) :
-    (hammingBall dimension radius u).card =
+open Classical in
+/-- A Hamming ball of radius `r` has `∑_{j ≤ r} C(d, j)` words: flip a set of at most `r`
+coordinates. -/
+theorem hammingBall_card (dimension radius : ℕ) (u : HammingWord dimension) :
+    (Finset.univ.filter (fun v => hammingDist u v ≤ radius)).card =
       ∑ d ∈ Finset.range (radius + 1), dimension.choose d := by
-  have boundedDifferenceSets_card (dimension radius : ℕ) :
-      (boundedDifferenceSets dimension radius).card =
-        ∑ d ∈ Finset.range (radius + 1), dimension.choose d := by
-    classical
-    have hmaps :
-        ((boundedDifferenceSets dimension radius :
-          Finset (Finset (Fin dimension))) : Set (Finset (Fin dimension))).MapsTo
-          Finset.card (Finset.range (radius + 1)) := by
-      intro S hS
-      have hmembership : S ∈
-          (((Finset.univ : Finset (Fin dimension)).powerset).filter
-            (fun coordinates => coordinates.card ≤ radius)) := by
-        exact Finset.mem_coe.mp hS
-      have hcard := (Finset.mem_filter.mp hmembership).2
-      exact Finset.mem_range.mpr (by omega)
-    calc
-      (boundedDifferenceSets dimension radius).card =
-          ∑ d ∈ Finset.range (radius + 1),
-            ((boundedDifferenceSets dimension radius).filter
-              (fun coordinates => coordinates.card = d)).card :=
-        Finset.card_eq_sum_card_fiberwise hmaps
-      _ = ∑ d ∈ Finset.range (radius + 1), dimension.choose d := by
-        apply Finset.sum_congr rfl
-        intro d hd
-        have hdle : d ≤ radius := by grind
-        have hfiber :
-            (boundedDifferenceSets dimension radius).filter
-              (fun coordinates => coordinates.card = d) =
-            (Finset.univ : Finset (Fin dimension)).powersetCard d := by
-          ext coordinates
-          simp only [boundedDifferenceSets, Finset.mem_filter,
-            Finset.mem_powerset, Finset.mem_powersetCard]
-          constructor
-          · rintro ⟨⟨hsubset, _⟩, hcard⟩
-            exact ⟨hsubset, hcard⟩
-          · rintro ⟨hsubset, hcard⟩
-            exact ⟨⟨hsubset, by omega⟩, hcard⟩
-        rw [hfiber, Finset.card_powersetCard]
-        simp
-  calc
-    (hammingBall dimension radius u).card =
-        Fintype.card ↥(hammingBall dimension radius u) :=
-      (Fintype.card_coe _).symm
-    _ = Fintype.card ↥(boundedDifferenceSets dimension radius) :=
-      Fintype.card_congr (hammingBallEquiv dimension radius u)
-    _ = (boundedDifferenceSets dimension radius).card :=
-      Fintype.card_coe _
-    _ = ∑ d ∈ Finset.range (radius + 1), dimension.choose d :=
-      boundedDifferenceSets_card dimension radius
+  calc _ = ((Finset.univ : Finset (Fin dimension)).powerset.filter (·.card ≤ radius)).card := by
+        refine Finset.card_nbij' (fun v => Finset.univ.filter (fun i => u i ≠ v i))
+          (fun s i => if i ∈ s then !u i else u i) ?_ ?_ ?_ ?_
+        · intro v hv
+          simp only [Finset.coe_filter, Finset.mem_univ, true_and] at hv ⊢
+          simpa [hammingDist] using hv
+        · intro s hs
+          have : (Finset.univ.filter fun i => u i ≠ if i ∈ s then !u i else u i) = s := by
+            ext i; by_cases h : i ∈ s <;> simp [h]
+          simp only [Finset.coe_filter, Finset.mem_powerset, Finset.subset_univ, true_and,
+            Finset.mem_univ] at hs ⊢
+          simpa [hammingDist, this] using hs
+        · intro v _; funext i
+          by_cases h : u i = v i
+          · simp [h]
+          · cases hu : u i <;> cases hv : v i <;> simp_all
+        · intro s _; ext i; by_cases h : i ∈ s <;> simp [h]
+    _ = ∑ d ∈ Finset.range (radius + 1),
+          ((Finset.univ : Finset (Fin dimension)).powerset.filter (·.card ≤ radius) |>.filter
+            (·.card = d)).card :=
+        Finset.card_eq_sum_card_fiberwise fun s hs => by
+          simp only [Finset.coe_filter] at hs
+          simp only [Finset.coe_range, Set.mem_Iio]; exact Nat.lt_succ_of_le hs.2
+    _ = _ := Finset.sum_congr rfl fun d hd => by
+        rw [show dimension.choose d =
+          ((Finset.univ : Finset (Fin dimension)).powersetCard d).card by simp]
+        congr 1; ext s
+        simp only [Finset.mem_filter, Finset.mem_powerset, Finset.mem_powersetCard]
+        have := Finset.mem_range.mp hd
+        constructor
+        · rintro ⟨⟨h1, _⟩, h2⟩; exact ⟨h1, h2⟩
+        · rintro ⟨h1, h2⟩; exact ⟨⟨h1, by omega⟩, h2⟩
 
 end SamplingAndHammingBalls
 
@@ -4655,16 +4470,8 @@ theorem hammingWordNeighbor_sum_const
       ((∑ distance ∈ Finset.range (radius + 1),
         dimension.choose distance : ℕ) : ℝ) * weight := by
   classical
-  calc
-    (∑ right : HammingWord dimension,
-      if hammingDist left right ≤ radius then weight else 0) =
-        ∑ _right ∈ hammingBall dimension radius left, weight := by
-          rw [← Finset.sum_filter]
-          rfl
-    _ = ((hammingBall dimension radius left).card : ℝ) * weight := by simp [nsmul_eq_mul]
-    _ = ((∑ distance ∈ Finset.range (radius + 1),
-        dimension.choose distance : ℕ) : ℝ) * weight := by
-      rw [hammingBall_card]
+  rw [Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const, nsmul_eq_mul,
+    hammingBall_card]
 
 theorem hammingWordEdge_sum_const
     (dimension radius : ℕ) (weight : ℝ) :
@@ -4694,53 +4501,16 @@ theorem hammingWordEdgePairSharedLeft_sum_const
         ((∑ distance ∈ Finset.range (radius + 1),
           dimension.choose distance : ℕ) : ℝ) ^ 2 * weight := by
   classical
-  have hshared (firstLeft : HammingWord dimension) :
-      (∑ secondLeft : HammingWord dimension,
-        ∑ secondRight : HammingWord dimension,
-          if hammingDist secondLeft secondRight ≤ radius then
-            if firstLeft = secondLeft then weight else 0
-          else 0) =
-        ((∑ distance ∈ Finset.range (radius + 1),
-          dimension.choose distance : ℕ) : ℝ) * weight := by
-    calc
-      (∑ secondLeft : HammingWord dimension,
-        ∑ secondRight : HammingWord dimension,
-          if hammingDist secondLeft secondRight ≤ radius then
-            if firstLeft = secondLeft then weight else 0
-          else 0) =
-        ∑ secondLeft : HammingWord dimension,
-          if firstLeft = secondLeft then
-            ∑ secondRight : HammingWord dimension,
-              if hammingDist secondLeft secondRight ≤ radius then
-                weight else 0
-          else 0 := by
-            apply Finset.sum_congr rfl
-            intro secondLeft _
-            by_cases hleft : firstLeft = secondLeft
-            · subst secondLeft
-              simp
-            · simp [hleft]
-      _ = ((∑ distance ∈ Finset.range (radius + 1),
-            dimension.choose distance : ℕ) : ℝ) * weight := by
-        simp [hammingWordNeighbor_sum_const]
-  have hinner (firstLeft firstRight : HammingWord dimension) :
-      (∑ secondLeft : HammingWord dimension,
-        ∑ secondRight : HammingWord dimension,
-          if hammingDist firstLeft firstRight ≤ radius ∧
-              hammingDist secondLeft secondRight ≤ radius then
-            if firstLeft = secondLeft then weight else 0
-          else 0) =
-        if hammingDist firstLeft firstRight ≤ radius then
-          ((∑ distance ∈ Finset.range (radius + 1),
-            dimension.choose distance : ℕ) : ℝ) * weight
-        else 0 := by
-    by_cases hedge : hammingDist firstLeft firstRight ≤ radius
-    · simp only [hedge, true_and, if_true]
-      exact hshared firstLeft
-    · simp [hedge]
-  simp_rw [hinner]
-  rw [hammingWordEdge_sum_const]
-  ring
+  rw [show ((2 ^ dimension : ℕ) : ℝ) * ((∑ distance ∈ Finset.range (radius + 1),
+      dimension.choose distance : ℕ) : ℝ) ^ 2 * weight = ((2 ^ dimension : ℕ) : ℝ) *
+      ((∑ distance ∈ Finset.range (radius + 1), dimension.choose distance : ℕ) : ℝ) *
+      (((∑ distance ∈ Finset.range (radius + 1), dimension.choose distance : ℕ) : ℝ) * weight)
+      by ring, ← hammingWordEdge_sum_const dimension radius]
+  refine Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun r _ => ?_
+  split_ifs with h
+  · rw [Finset.sum_eq_single l (fun l' _ hl => by simp [Ne.symm hl]) (by simp)]
+    simp [h, hammingWordNeighbor_sum_const]
+  · simp [h]
 
 noncomputable def hammingExpectedRetainedEdgeCount
     (dimension radius : ℕ) : ℝ :=
@@ -5400,171 +5170,37 @@ theorem eventually_manuscriptExpectedRetainedEdge_entropy_lower
           ((dimension + 1 : ℕ) : ℝ) ≤
         hammingExpectedRetainedEdgeCount dimension
           (manuscriptHammingRadius dimension) := by
-  have hammingRetentionProbability_sq_mul_wordCount_eq_exp
-      (dimension : ℕ) :
-      hammingRetentionProbability dimension ^ 2 *
-          ((2 ^ dimension : ℕ) : ℝ) =
-        Real.exp
-          ((1 - 2 * midpointBeta) * (dimension : ℝ) * Real.log 2) := by
-    have hwords : ((2 ^ dimension : ℕ) : ℝ) = Real.exp ((dimension : ℝ) * Real.log 2) := by
-      rw [Real.exp_nat_mul, Real.exp_log (by norm_num)]
-      norm_cast
+  have hratio : Tendsto (fun d : ℕ => Real.binEntropy ((manuscriptHammingRadius d : ℝ) / d))
+      atTop (𝓝 (Real.binEntropy tau)) :=
+    Real.binEntropy_continuous.continuousAt.tendsto.comp
+      ((tendsto_nat_floor_mul_div_atTop (R := ℝ) tau_pos.le).comp tendsto_natCast_atTop_atTop)
+  filter_upwards [hratio.eventually (Ioi_mem_nhds (by linarith : Real.binEntropy tau - loss <
+    Real.binEntropy tau))] with d hd
+  have hr : manuscriptHammingRadius d ≤ d := by
+    have := manuscriptHammingRadius_le d
+    have := tau_lt_one_half
+    exact_mod_cast (show (manuscriptHammingRadius d : ℝ) ≤ d by nlinarith [(Nat.cast_nonneg d : (0 : ℝ) ≤ d)])
+  have hball : (d.choose (manuscriptHammingRadius d) : ℝ) ≤
+      ((∑ j ∈ range (manuscriptHammingRadius d + 1), d.choose j : ℕ) : ℝ) := by
+    exact_mod_cast single_le_sum (fun j _ => Nat.zero_le _) (by simp)
+  have hp : hammingRetentionProbability d ^ 2 * ((2 ^ d : ℕ) : ℝ) =
+      Real.exp ((1 - 2 * midpointBeta) * (d : ℝ) * Real.log 2) := by
+    rw [show ((2 ^ d : ℕ) : ℝ) = Real.exp ((d : ℝ) * Real.log 2) by
+      rw [Real.exp_nat_mul, Real.exp_log two_pos]; norm_cast]
     unfold hammingRetentionProbability
-    rw [hwords, ← Real.exp_nat_mul, ← Real.exp_add]
-    congr 1
-    push_cast
-    ring
-  have manuscriptHammingBall_card_entropy_lower
-      (dimension : ℕ) (word : HammingWord dimension) :
-      Real.exp
-          ((dimension : ℝ) *
-            Real.binEntropy
-              ((manuscriptHammingRadius dimension : ℝ) /
-                (dimension : ℝ))) /
-          ((dimension + 1 : ℕ) : ℝ) ≤
-        ((hammingBall dimension
-          (manuscriptHammingRadius dimension) word).card : ℝ) := by
-    have hammingBall_card_ge_boundary_binomial
-        (dimension radius : ℕ)
-        (word : HammingWord dimension) :
-        dimension.choose radius ≤ (hammingBall dimension radius word).card := by
-      rw [hammingBall_card]
-      apply Finset.single_le_sum
-        (s := Finset.range (radius + 1))
-        (f := fun distance => dimension.choose distance)
-      · intro distance _
-        exact Nat.zero_le _
-      · simp
-    have manuscriptHammingRadius_le_dimension (dimension : ℕ) :
-        manuscriptHammingRadius dimension ≤ dimension := by
-      have hradius := manuscriptHammingRadius_le dimension
-      have hdimension : 0 ≤ (dimension : ℝ) := Nat.cast_nonneg dimension
-      have htau := tau_lt_one_half
-      have hreal : (manuscriptHammingRadius dimension : ℝ) ≤ (dimension : ℝ) := by nlinarith
-      exact_mod_cast hreal
-    calc
-      Real.exp
-          ((dimension : ℝ) *
-            Real.binEntropy
-              ((manuscriptHammingRadius dimension : ℝ) /
-                (dimension : ℝ))) /
-          ((dimension + 1 : ℕ) : ℝ) ≤
-        (dimension.choose (manuscriptHammingRadius dimension) : ℝ) :=
-          exp_binEntropy_div_le_choose dimension
-            (manuscriptHammingRadius dimension)
-            (manuscriptHammingRadius_le_dimension dimension)
-      _ ≤ ((hammingBall dimension
-          (manuscriptHammingRadius dimension) word).card : ℝ) := by
-        exact_mod_cast hammingBall_card_ge_boundary_binomial
-          dimension (manuscriptHammingRadius dimension) word
-  have eventually_manuscriptHammingRadius_binEntropy_ge
-      (loss : ℝ) (hloss : 0 < loss) :
-      ∀ᶠ dimension : ℕ in atTop,
-        Real.binEntropy tau - loss ≤
-          Real.binEntropy
-            ((manuscriptHammingRadius dimension : ℝ) /
-              (dimension : ℝ)) := by
-    have manuscriptHammingRadius_binEntropy_tendsto :
-        Tendsto
-          (fun dimension : ℕ =>
-            Real.binEntropy
-              ((manuscriptHammingRadius dimension : ℝ) / (dimension : ℝ)))
-          atTop (𝓝 (Real.binEntropy tau)) := by
-      have manuscriptHammingRadius_ratio_tendsto :
-          Tendsto
-            (fun dimension : ℕ =>
-              (manuscriptHammingRadius dimension : ℝ) / (dimension : ℝ))
-            atTop (𝓝 tau) := by
-        unfold manuscriptHammingRadius
-        exact
-          (tendsto_nat_floor_mul_div_atTop (R := ℝ) tau_pos.le).comp
-            tendsto_natCast_atTop_atTop
-      exact Real.binEntropy_continuous.continuousAt.tendsto.comp
-        manuscriptHammingRadius_ratio_tendsto
-    have hneighborhood : Set.Ioi (Real.binEntropy tau - loss) ∈ 𝓝 (Real.binEntropy tau) :=
-      Ioi_mem_nhds (by linarith)
-    filter_upwards
-      [manuscriptHammingRadius_binEntropy_tendsto hneighborhood]
-      with dimension hdimension
-    exact (show Real.binEntropy tau - loss <
-      Real.binEntropy
-        ((manuscriptHammingRadius dimension : ℝ) /
-          (dimension : ℝ)) from hdimension).le
-  filter_upwards
-    [eventually_manuscriptHammingRadius_binEntropy_ge loss hloss]
-    with dimension hentropy
-  have hdegree :
-      Real.exp
-          ((dimension : ℝ) *
-            Real.binEntropy
-              ((manuscriptHammingRadius dimension : ℝ) /
-                (dimension : ℝ))) /
-          ((dimension + 1 : ℕ) : ℝ) ≤
-        ((∑ distance ∈
-          Finset.range (manuscriptHammingRadius dimension + 1),
-          dimension.choose distance : ℕ) : ℝ) := by
-    have hball := manuscriptHammingBall_card_entropy_lower dimension
-      (fun _ : Fin dimension => false)
-    rw [hammingBall_card] at hball
-    exact hball
-  calc
-    Real.exp
-        ((dimension : ℝ) *
-          (sampledHammingEdgeEntropyRate - loss)) /
-        ((dimension + 1 : ℕ) : ℝ) =
-      (hammingRetentionProbability dimension ^ 2 *
-        ((2 ^ dimension : ℕ) : ℝ)) *
-        (Real.exp
-          ((dimension : ℝ) * (Real.binEntropy tau - loss)) /
-          ((dimension + 1 : ℕ) : ℝ)) := by
-        rw [hammingRetentionProbability_sq_mul_wordCount_eq_exp,
-          ← mul_div_assoc, ← Real.exp_add]
-        congr 1
-        unfold sampledHammingEdgeEntropyRate
-        ring_nf
-    _ ≤ (hammingRetentionProbability dimension ^ 2 *
-        ((2 ^ dimension : ℕ) : ℝ)) *
-        (Real.exp
-          ((dimension : ℝ) *
-            Real.binEntropy
-              ((manuscriptHammingRadius dimension : ℝ) /
-                (dimension : ℝ))) /
-          ((dimension + 1 : ℕ) : ℝ)) := by
+    rw [← Real.exp_nat_mul, ← Real.exp_add]; congr 1; push_cast; ring
+  rw [hammingExpectedRetainedEdgeCount_eq]
+  calc Real.exp (d * (sampledHammingEdgeEntropyRate - loss)) / ((d + 1 : ℕ) : ℝ) =
+      (hammingRetentionProbability d ^ 2 * ((2 ^ d : ℕ) : ℝ)) *
+        (Real.exp (d * (Real.binEntropy tau - loss)) / ((d + 1 : ℕ) : ℝ)) := by
+        rw [hp, ← mul_div_assoc, ← Real.exp_add]
+        congr 1; unfold sampledHammingEdgeEntropyRate; ring_nf
+    _ ≤ (hammingRetentionProbability d ^ 2 * ((2 ^ d : ℕ) : ℝ)) *
+        (Real.exp (d * Real.binEntropy ((manuscriptHammingRadius d : ℝ) / d)) /
+          ((d + 1 : ℕ) : ℝ)) := by gcongr
+    _ ≤ _ := by
         gcongr
-    _ ≤ (hammingRetentionProbability dimension ^ 2 *
-        ((2 ^ dimension : ℕ) : ℝ)) *
-        ((∑ distance ∈
-          Finset.range (manuscriptHammingRadius dimension + 1),
-          dimension.choose distance : ℕ) : ℝ) := by
-        gcongr
-    _ = hammingExpectedRetainedEdgeCount dimension
-        (manuscriptHammingRadius dimension) := by
-      rw [hammingExpectedRetainedEdgeCount_eq]
-
-noncomputable def manuscriptSamplingFailureBound
-    (depth dimension : ℕ) : ℝ :=
-  (((2 * depth : ℕ) : ℝ)) *
-      Real.exp (-(dimension : ℝ) * Real.log 2) +
-    2 / 3 +
-    (4 / hammingExpectedRetainedEdgeCount dimension
-        (manuscriptHammingRadius dimension) +
-      8 / (hammingRetentionProbability dimension *
-        ((2 ^ dimension : ℕ) : ℝ)))
-
-noncomputable def manuscriptSamplingFailureEvent
-    {depth : ℕ}
-    (layerSizes : Fin depth → ℕ)
-    (dimension : ℕ) : Set (Set (Bool × HammingWord dimension)) :=
-  (badPairLayersRetentionEvent layerSizes dimension ∪
-    {retained : Set (Bool × HammingWord dimension) |
-      3 * hammingRetentionProbability dimension *
-          ((2 ^ dimension : ℕ) : ℝ) ≤
-        hammingRetainedVertexCount dimension retained}) ∪
-    {retained : Set (Bool × HammingWord dimension) |
-      hammingRetainedEdgeCount dimension
-          (manuscriptHammingRadius dimension) retained <
-        hammingExpectedRetainedEdgeCount dimension
-          (manuscriptHammingRadius dimension) / 2}
+        exact (exp_binEntropy_div_le_choose d _ hr).trans hball
 
 theorem pairGraphOverFin_forall_exists_adj
     (baseSize depth : ℕ)
@@ -5665,6 +5301,139 @@ noncomputable def manuscriptVertexCount (dimension : ℕ) : ℕ :=
   ⌈3 * hammingRetentionProbability dimension *
     ((2 ^ dimension : ℕ) : ℝ)⌉₊
 
+open Classical in
+theorem hammingRetainedEdgeCount_le_edgeFinset_card
+    (dimension radius : ℕ)
+    (retained : Set (Bool × HammingWord dimension)) :
+    hammingRetainedEdgeCount dimension radius retained ≤
+      ((retainedHammingHost dimension radius retained).edgeFinset.card : ℝ) := by
+  have h1 : hammingRetainedEdgeCount dimension radius retained =
+      ((retainedHammingWordEdges dimension radius retained).card : ℝ) := by
+    unfold hammingRetainedEdgeCount retainedHammingWordEdges
+    rw [← Fintype.sum_prod_type' (f := fun l r => if hammingDist l r ≤ radius ∧
+      (false, l) ∈ retained ∧ (true, r) ∈ retained then (1 : ℝ) else 0)]
+    simp [Finset.sum_boole]
+  set G' := (retainedHammingHost dimension radius retained).map (Function.Embedding.subtype _)
+  rw [h1, ← SimpleGraph.card_edgeFinset_map (Function.Embedding.subtype _)]
+  exact_mod_cast Finset.card_le_card_of_injOn
+    (fun e : HammingWord dimension × HammingWord dimension => s((false, e.1), (true, e.2)))
+    (fun e he => by
+      obtain ⟨hd, hl, hr⟩ := (Finset.mem_filter.mp he).2
+      simp only [Finset.mem_coe, SimpleGraph.mem_edgeFinset, SimpleGraph.mem_edgeSet,
+        SimpleGraph.map_adj]
+      exact ⟨⟨_, hl⟩, ⟨_, hr⟩, (hammingHost_adj_iff dimension radius _ _).mpr ⟨by simp, hd⟩,
+        rfl, rfl⟩)
+    (fun e _ f _ h => by
+      rcases Sym2.eq_iff.mp h with ⟨h1, h2⟩ | ⟨h1, _⟩
+      · exact Prod.ext (congrArg Prod.snd h1 :) (congrArg Prod.snd h2 :)
+      · simp at h1)
+
+/-- With positive probability the retained host is `H`-free, has fewer than `3 p 2^d` vertices
+and at least half the expected number of edges; padding it to `n_d` vertices gives the bound. -/
+theorem eventually_expectedRetainedEdge_le_extremalNumber :
+    ∃ baseSize depth : ℕ, 4 ≤ baseSize ∧ 0 < depth ∧
+      1 < (depth : ℝ) * (certifiedWindowWidth / 2) ∧
+      ∀ᶠ dimension : ℕ in atTop,
+        hammingExpectedRetainedEdgeCount dimension (manuscriptHammingRadius dimension) / 2 ≤
+          (SimpleGraph.extremalNumber (manuscriptVertexCount dimension)
+            (pairGraphOverFin baseSize depth) : ℝ) := by
+  classical
+  obtain ⟨baseSize, hbase, hbaseL⟩ := exists_entropy_exclusion_base
+  obtain ⟨depth, hdepth, hdepthw⟩ := exists_entropy_exclusion_depth
+  refine ⟨baseSize, depth, hbase, hdepth, hdepthw, ?_⟩
+  have hL (layer : Fin depth) := hbaseL _ (pairLayer_card_ge_base baseSize layer.val hbase)
+  -- the three failure probabilities are eventually below 1/12, 2/3, 1/12 + 1/12
+  have hrate : 0 < sampledHammingEdgeEntropyRate := by
+    have := midpointBeta_lt_upper_unconditional
+    unfold entropyUpperEndpoint binaryEntropy at this
+    unfold sampledHammingEdgeEntropyRate
+    have h2 := log_two_pos
+    have h3 : (midpointBeta + 1) / 2 * Real.log 2 < Real.binEntropy tau := by
+      rw [← lt_div_iff₀ h2]; linarith
+    nlinarith [midpointBeta_lt_one, mul_pos (sub_pos.2 midpointBeta_lt_one) h2]
+  have hEX : Tendsto (fun d => hammingExpectedRetainedEdgeCount d (manuscriptHammingRadius d))
+      atTop atTop :=
+    tendsto_atTop_mono' atTop (by
+      filter_upwards [eventually_manuscriptExpectedRetainedEdge_entropy_lower _ (half_pos hrate)]
+        with d hd
+      rwa [show sampledHammingEdgeEntropyRate - sampledHammingEdgeEntropyRate / 2 =
+        sampledHammingEdgeEntropyRate / 2 by ring, mul_comm] at hd)
+      (exp_mul_div_nat_succ_tendsto_atTop _ (half_pos hrate))
+  have hexp : Tendsto (fun d : ℕ => ((2 * depth : ℕ) : ℝ) * Real.exp (-(d : ℝ) * Real.log 2))
+      atTop (𝓝 0) := by
+    refine Tendsto.congr (fun d => ?_) (by simpa using (Real.tendsto_exp_atTop.comp
+      ((tendsto_natCast_atTop_atTop (R := ℝ)).atTop_mul_const
+      log_two_pos)).inv_tendsto_atTop.const_mul (((2 * depth : ℕ) : ℝ)))
+    simp [neg_mul, Real.exp_neg]
+  filter_upwards [hexp.eventually (gt_mem_nhds (by norm_num : (0 : ℝ) < 1 / 12)),
+    hEX.eventually_gt_atTop 48,
+    hammingRetentionProbability_mul_wordCount_tendsto_atTop.eventually_gt_atTop 96,
+    eventually_gt_atTop 0] with d h1 h2 h3 hd
+  let μ := hammingRetentionMeasure d
+  let : MeasureTheory.IsProbabilityMeasure μ := hammingRetentionMeasure_isProbability d
+  set EX := hammingExpectedRetainedEdgeCount d (manuscriptHammingRadius d)
+  set N := hammingRetentionProbability d * ((2 ^ d : ℕ) : ℝ)
+  have hV : μ.real {R | 3 * N ≤ hammingRetainedVertexCount d R} ≤ 2 / 3 := by
+    have hm := MeasureTheory.mul_meas_ge_le_integral_of_nonneg
+      (Filter.Eventually.of_forall fun R => by
+        unfold hammingRetainedVertexCount
+        exact Finset.sum_nonneg fun _ _ => by split_ifs <;> norm_num)
+      (hammingRetentionMeasure_integrable d (hammingRetainedVertexCount d)) (3 * N)
+    rw [hammingRetainedVertexCount_integral_eq, hammingExpectedRetainedVertexCount_eq] at hm
+    simp only [N, mul_assoc] at hm ⊢
+    nlinarith
+  have hB := badPairLayersRetentionEvent_real_le
+    (fun layer : Fin depth => Fintype.card (PairLayer baseSize layer.val)) hd
+    (fun layer => hbase.trans (pairLayer_card_ge_base baseSize layer.val hbase))
+    (fun layer => (hL layer).2)
+  have hE := hammingRetainedEdgeCount_lower_tail_probability_le d (manuscriptHammingRadius d)
+  have hsmall : μ.real ((badPairLayersRetentionEvent
+      (fun layer : Fin depth => Fintype.card (PairLayer baseSize layer.val)) d ∪
+      {R | 3 * N ≤ hammingRetainedVertexCount d R}) ∪
+      {R | hammingRetainedEdgeCount d (manuscriptHammingRadius d) R < EX / 2}) < 1 := by
+    have : 4 / EX < 1 / 12 := by rw [div_lt_iff₀ (by linarith)]; linarith
+    have : 8 / N < 1 / 12 := by rw [div_lt_iff₀ (by linarith)]; linarith
+    linarith [MeasureTheory.measureReal_union_le (μ := μ) (badPairLayersRetentionEvent
+      (fun layer : Fin depth => Fintype.card (PairLayer baseSize layer.val)) d ∪
+      {R | 3 * N ≤ hammingRetainedVertexCount d R})
+      {R | hammingRetainedEdgeCount d (manuscriptHammingRadius d) R < EX / 2},
+      MeasureTheory.measureReal_union_le (μ := μ) (badPairLayersRetentionEvent
+      (fun layer : Fin depth => Fintype.card (PairLayer baseSize layer.val)) d)
+      {R | 3 * N ≤ hammingRetainedVertexCount d R}]
+  obtain ⟨R, hR⟩ : ∃ R, R ∉ (badPairLayersRetentionEvent
+      (fun layer : Fin depth => Fintype.card (PairLayer baseSize layer.val)) d ∪
+      {R | 3 * N ≤ hammingRetainedVertexCount d R}) ∪
+      {R | hammingRetainedEdgeCount d (manuscriptHammingRadius d) R < EX / 2} := by
+    by_contra h; push Not at h
+    rw [Set.eq_univ_of_forall h] at hsmall; simp at hsmall
+  simp only [Set.mem_union, not_or] at hR
+  obtain ⟨⟨hbad, hvert⟩, hedge⟩ := hR
+  have hfree := pairGraphOverFin_free_of_layer_exclusion hbase hd hdepthw
+    (manuscriptHammingRadius_le d) R
+    (fun side layer h => hbad (Set.mem_iUnion.mpr ⟨side, Set.mem_iUnion.mpr ⟨layer, h⟩⟩))
+    (fun layer => (hL layer).1)
+  have hcard : Fintype.card R ≤ manuscriptVertexCount d := by
+    have hc : hammingRetainedVertexCount d R = (Fintype.card R : ℝ) := by
+      simp [hammingRetainedVertexCount, Fintype.card_subtype]
+    have : (Fintype.card R : ℝ) ≤ 3 * hammingRetentionProbability d * ((2 ^ d : ℕ) : ℝ) := by
+      have := lt_of_not_ge (show ¬ (3 * N ≤ hammingRetainedVertexCount d R) from hvert)
+      rw [hc] at this; simp only [N] at this; linarith
+    unfold manuscriptVertexCount; exact_mod_cast this.trans (Nat.le_ceil _)
+  obtain ⟨e⟩ := Function.Embedding.nonempty_of_card_le (α := R)
+    (β := Fin (manuscriptVertexCount d)) (by rw [Fintype.card_fin]; exact hcard)
+  have hpad : ((retainedHammingHost d (manuscriptHammingRadius d) R).map e).edgeFinset.card ≤
+      SimpleGraph.extremalNumber (manuscriptVertexCount d) (pairGraphOverFin baseSize depth) := by
+    simpa using SimpleGraph.card_edgeFinset_le_extremalNumber
+      (CompactnessConjecture.free_map_of_no_isolated _
+        (pairGraphOverFin_forall_exists_adj baseSize depth hbase hdepth) e hfree)
+  calc EX / 2 ≤ hammingRetainedEdgeCount d (manuscriptHammingRadius d) R :=
+        not_lt.mp hedge
+    _ ≤ ((retainedHammingHost d (manuscriptHammingRadius d) R).edgeFinset.card : ℝ) :=
+        hammingRetainedEdgeCount_le_edgeFinset_card _ _ _
+    _ = (((retainedHammingHost d (manuscriptHammingRadius d) R).map e).edgeFinset.card : ℝ) := by
+        congr 1; exact (SimpleGraph.card_edgeFinset_map e _).symm
+    _ ≤ _ := by exact_mod_cast hpad
+
 noncomputable def manuscriptExtremalPower : ℝ :=
   (3 : ℝ) / 2 + exponentGain
 
@@ -5678,6 +5447,46 @@ noncomputable def manuscriptEntropyGap : ℝ :=
 theorem manuscriptEntropyGap_pos : 0 < manuscriptEntropyGap := by
   unfold manuscriptEntropyGap
   positivity [certifiedWindowWidth_pos, log_two_pos]
+
+/-- `n_d^(3/2 + gain) ≤ E[edges]/2` for large `d`, where `n_d = ⌈3 p 2^d⌉`. -/
+theorem eventually_manuscriptVertexCount_power_le_expectedRetainedEdge :
+    ∀ᶠ d : ℕ in atTop, (manuscriptVertexCount d : ℝ) ^ manuscriptExtremalPower ≤
+      hammingExpectedRetainedEdgeCount d (manuscriptHammingRadius d) / 2 := by
+  have hrate : sampledHammingEdgeEntropyRate =
+      (1 - midpointBeta) * manuscriptExtremalPower * Real.log 2 + 2 * manuscriptEntropyGap := by
+    have hmid : entropyUpperEndpoint - midpointBeta = certifiedWindowWidth / 2 := by
+      have := entropyWindow_eq_certifiedWindowWidth; unfold midpointBeta; linarith
+    have hg : (1 - midpointBeta) * exponentGain = certifiedWindowWidth / 8 := by
+      unfold exponentGain; field_simp [(sub_pos.mpr midpointBeta_lt_one).ne']
+    have hbits : 1 - 2 * midpointBeta + binaryEntropy tau =
+        (1 - midpointBeta) * ((3 : ℝ) / 2 + exponentGain) + certifiedWindowWidth / 8 := by
+      unfold entropyUpperEndpoint at hmid; nlinarith
+    have hent : Real.binEntropy tau = binaryEntropy tau * Real.log 2 := by
+      unfold binaryEntropy; field_simp [log_two_pos.ne']
+    unfold sampledHammingEdgeEntropyRate manuscriptExtremalPower manuscriptEntropyGap
+    rw [hent]; linear_combination (Real.log 2) * hbits
+  filter_upwards [eventually_manuscriptExpectedRetainedEdge_entropy_lower _ manuscriptEntropyGap_pos,
+    hammingRetentionProbability_mul_wordCount_tendsto_atTop.eventually_ge_atTop 1,
+    (exp_mul_div_nat_succ_tendsto_atTop _ manuscriptEntropyGap_pos).eventually_ge_atTop
+      (2 * (4 : ℝ) ^ manuscriptExtremalPower)] with d hlow hN hexp
+  have hn : (manuscriptVertexCount d : ℝ) ≤ 4 * (hammingRetentionProbability d * ((2 ^ d : ℕ) : ℝ)) := by
+    have := Nat.ceil_lt_add_one (show 0 ≤ 3 * hammingRetentionProbability d * ((2 ^ d : ℕ) : ℝ) by
+      positivity [hammingRetentionProbability_pos d])
+    unfold manuscriptVertexCount; linarith
+  calc (manuscriptVertexCount d : ℝ) ^ manuscriptExtremalPower
+      ≤ (4 * (hammingRetentionProbability d * ((2 ^ d : ℕ) : ℝ))) ^ manuscriptExtremalPower :=
+        Real.rpow_le_rpow (by positivity) hn manuscriptExtremalPower_pos.le
+    _ = 4 ^ manuscriptExtremalPower *
+        Real.exp ((1 - midpointBeta) * d * Real.log 2 * manuscriptExtremalPower) := by
+        rw [hammingRetentionProbability_mul_wordCount_eq_exp,
+          Real.mul_rpow (by norm_num) (Real.exp_pos _).le, ← Real.exp_mul]
+    _ ≤ Real.exp ((1 - midpointBeta) * d * Real.log 2 * manuscriptExtremalPower) *
+        (Real.exp (manuscriptEntropyGap * d) / ((d + 1 : ℕ) : ℝ) / 2) := by
+        rw [mul_comm]; gcongr; linarith
+    _ = Real.exp (d * (sampledHammingEdgeEntropyRate - manuscriptEntropyGap)) /
+        ((d + 1 : ℕ) : ℝ) / 2 := by
+        rw [mul_div_assoc', mul_div_assoc', ← Real.exp_add, hrate]; congr 3; ring
+    _ ≤ _ := by gcongr
 
 open Classical in
 set_option maxHeartbeats 3200000 in
@@ -5694,931 +5503,86 @@ theorem twoDegenerateExtremalCounterexample :
         ∀ᶠ n : ℕ in atTop,
           c * (n : ℝ) ^ ((3 : ℝ) / 2 + ε) ≤
             (SimpleGraph.extremalNumber n H : ℝ) := by
-  have pairGraphOverFin_isBipartite (baseSize depth : ℕ) :
-      (pairGraphOverFin baseSize depth).IsBipartite :=
-    have isBipartite_of_iso {V W : Type _}
-        {G : SimpleGraph V} {H : SimpleGraph W}
-        (e : G ≃g H) (hG : G.IsBipartite) : H.IsBipartite := by
-      obtain ⟨coloring⟩ := hG
-      exact ⟨coloring.comp e.symm.toHom⟩
-    have pairGraph_isBipartite (baseSize depth : ℕ) :
-        (pairParentSystem baseSize depth).graph.IsBipartite :=
-      ParentSystem.graph_isBipartite (pairParentSystem baseSize depth)
-    isBipartite_of_iso (pairGraphOverFinIso baseSize depth)
-      (pairGraph_isBipartite baseSize depth)
-  have pairGraphOverFin_isTwoDegenerate (baseSize depth : ℕ) :
-      IsTwoDegenerate (pairGraphOverFin baseSize depth) :=
-    have isTwoDegenerate_of_iso {V W : Type _}
-        {G : SimpleGraph V} {H : SimpleGraph W}
-        (e : G ≃g H) (hG : IsTwoDegenerate G) :
-        IsTwoDegenerate H := by
-      classical
-      intro s hs
-      let t : Finset V := s.map e.symm.toEquiv.toEmbedding
-      have ht : t.Nonempty := by
-        obtain ⟨w, hw⟩ := hs
-        refine ⟨e.symm w, ?_⟩
-        exact Finset.mem_map.mpr ⟨w, hw, rfl⟩
-      obtain ⟨v, hv, hcard⟩ := hG t ht
-      refine ⟨e v, ?_, ?_⟩
-      · change v ∈ s.map e.symm.toEquiv.toEmbedding at hv
-        obtain ⟨w, hw, heq⟩ := Finset.mem_map.mp hv
-        have hwv : w = e v := by
-          apply e.symm.toEquiv.injective
-          simpa using heq
-        simpa [← hwv] using hw
-      · have hneighbors :
-            neighborsWithin H s (e v) =
-              (neighborsWithin G t v).map e.toEquiv.toEmbedding := by
-          ext w
-          simp only [neighborsWithin, Finset.mem_filter, Finset.mem_map_equiv]
-          have hmembership : e.symm w ∈ t ↔ w ∈ s := by
-            change e.symm w ∈ s.map e.symm.toEquiv.toEmbedding ↔ w ∈ s
-            constructor
-            · intro hmember
-              obtain ⟨u, hu, heq⟩ := Finset.mem_map.mp hmember
-              have huw : u = w := e.symm.toEquiv.injective heq
-              simpa [huw] using hu
-            · intro hmember
-              exact Finset.mem_map.mpr ⟨w, hmember, rfl⟩
-          have hadjacency : G.Adj v (e.symm w) ↔ H.Adj (e v) w := by
-            simpa using (e.map_rel_iff (a := v) (b := e.symm w)).symm
-          exact (and_congr hmembership hadjacency).symm
-        rw [hneighbors, Finset.card_map]
-        exact hcard
-    have pairGraph_isTwoDegenerate (baseSize depth : ℕ) :
-        IsTwoDegenerate (pairParentSystem baseSize depth).graph :=
-      ParentSystem.graph_isTwoDegenerate (pairParentSystem baseSize depth)
-    isTwoDegenerate_of_iso (pairGraphOverFinIso baseSize depth)
-      (pairGraph_isTwoDegenerate baseSize depth)
-  have eventually_manuscriptVertexCount_power_le_extremalNumber :
-      ∃ baseSize depth : ℕ,
-        4 ≤ baseSize ∧
-        0 < depth ∧
-        1 < (depth : ℝ) * (certifiedWindowWidth / 2) ∧
-        ∀ᶠ dimension : ℕ in Filter.atTop,
-          (manuscriptVertexCount dimension : ℝ) ^
-              manuscriptExtremalPower ≤
-            (SimpleGraph.extremalNumber
-              (manuscriptVertexCount dimension)
-              (pairGraphOverFin baseSize depth) : ℝ) := by
-    (open Classical in
-      have eventually_expectedRetainedEdge_le_extremalNumber :
-          ∃ baseSize depth : ℕ,
-            4 ≤ baseSize ∧
-            0 < depth ∧
-            1 < (depth : ℝ) * (certifiedWindowWidth / 2) ∧
-            ∀ᶠ dimension : ℕ in Filter.atTop,
-              hammingExpectedRetainedEdgeCount dimension
-                  (manuscriptHammingRadius dimension) / 2 ≤
-                (SimpleGraph.extremalNumber
-                  (manuscriptVertexCount dimension)
-                  (pairGraphOverFin baseSize depth) : ℝ) := by
-        (open Classical in
-          have hammingRetainedEdgeCount_eq_edgeFinset_card
-              (dimension radius : ℕ)
-              (retained : Set (Bool × HammingWord dimension)) :
-              hammingRetainedEdgeCount dimension radius retained =
-                ((retainedHammingHost dimension radius retained).edgeFinset.card : ℝ) := by
-            have hammingRetainedEdgeCount_eq_wordEdges_card
-                (dimension radius : ℕ)
-                (retained : Set (Bool × HammingWord dimension)) :
-                hammingRetainedEdgeCount dimension radius retained =
-                  ((retainedHammingWordEdges dimension radius retained).card : ℝ) := by
-              classical
-              unfold hammingRetainedEdgeCount
-              calc
-                (∑ left : HammingWord dimension,
-                  ∑ right : HammingWord dimension,
-                    if hammingDist left right ≤ radius ∧
-                        (false, left) ∈ retained ∧ (true, right) ∈ retained
-                    then (1 : ℝ) else 0) =
-                  ∑ edge : HammingWord dimension × HammingWord dimension,
-                    if hammingDist edge.1 edge.2 ≤ radius ∧
-                        (false, edge.1) ∈ retained ∧ (true, edge.2) ∈ retained
-                    then (1 : ℝ) else 0 := by rw [Fintype.sum_prod_type]
-                _ = ∑ _edge ∈ retainedHammingWordEdges dimension radius retained,
-                      (1 : ℝ) := by
-                  unfold retainedHammingWordEdges
-                  rw [← Finset.sum_filter]
-                _ = ((retainedHammingWordEdges dimension radius retained).card : ℝ) := by simp
-            (open Classical in
-              have retainedHammingHost_edgeFinset_card
-                  (dimension radius : ℕ)
-                  (retained : Set (Bool × HammingWord dimension)) :
-                  (retainedHammingHost dimension radius retained).edgeFinset.card =
-                    (retainedHammingWordEdges dimension radius retained).card := by
-                classical
-                let toEdge :
-                    ∀ edge ∈ retainedHammingWordEdges dimension radius retained,
-                      Sym2 retained := fun edge hedge =>
-                  s(⟨(false, edge.1), by
-                      exact (Finset.mem_filter.mp hedge).2.2.1⟩,
-                    ⟨(true, edge.2), by
-                      exact (Finset.mem_filter.mp hedge).2.2.2⟩)
-                have hcard :
-                    (retainedHammingWordEdges dimension radius retained).card =
-                      (retainedHammingHost dimension radius retained).edgeFinset.card := by
-                  apply Finset.card_bij toEdge
-                  · intro edge hedge
-                    have hdata := (Finset.mem_filter.mp hedge).2
-                    change
-                      s(⟨(false, edge.1), hdata.2.1⟩,
-                        ⟨(true, edge.2), hdata.2.2⟩) ∈
-                        (retainedHammingHost dimension radius retained).edgeFinset
-                    rw [SimpleGraph.mem_edgeFinset, SimpleGraph.mem_edgeSet]
-                    change (hammingHost dimension radius).Adj
-                      (false, edge.1) (true, edge.2)
-                    apply (hammingHost_adj_iff dimension radius _ _).mpr
-                    exact ⟨by simp, hdata.1⟩
-                  · intro first hfirst second hsecond hequal
-                    dsimp [toEdge] at hequal
-                    rcases (Sym2.eq_iff.mp hequal) with
-                      ⟨hleft, hright⟩ | ⟨hswap, _⟩
-                    · apply Prod.ext
-                      · exact congrArg (fun vertex : retained => vertex.val.2) hleft
-                      · exact congrArg (fun vertex : retained => vertex.val.2) hright
-                    · have hside :=
-                        congrArg (fun vertex : retained => vertex.val.1) hswap
-                      simp at hside
-                  · intro edge hedge
-                    induction edge using Sym2.inductionOn with
-                    | hf first second =>
-                      have hadj :
-                          (retainedHammingHost dimension radius retained).Adj
-                            first second := by
-                        exact (SimpleGraph.mem_edgeSet
-                          (retainedHammingHost dimension radius retained)).mp
-                            ((SimpleGraph.mem_edgeFinset).mp hedge)
-                      have hhost :
-                          (hammingHost dimension radius).Adj
-                            first.val second.val := hadj
-                      rcases first with ⟨⟨firstSide, firstWord⟩, hfirst⟩
-                      rcases second with ⟨⟨secondSide, secondWord⟩, hsecond⟩
-                      have hdata :=
-                        (hammingHost_adj_iff dimension radius
-                          (firstSide, firstWord) (secondSide, secondWord)).mp hhost
-                      cases firstSide <;> cases secondSide
-                      · simp at hdata
-                      · refine ⟨(firstWord, secondWord), ?_, ?_⟩
-                        · unfold retainedHammingWordEdges
-                          simp [hdata.2, hfirst, hsecond]
-                        · simp [toEdge]
-                      · have hreverse : hammingDist secondWord firstWord ≤ radius := by
-                          simpa [hammingDist_comm] using hdata.2
-                        refine ⟨(secondWord, firstWord), ?_, ?_⟩
-                        · unfold retainedHammingWordEdges
-                          simp [hreverse, hfirst, hsecond]
-                        · dsimp [toEdge]
-                          exact Sym2.eq_swap
-                      · simp at hdata
-                exact hcard.symm)
-            rw [hammingRetainedEdgeCount_eq_wordEdges_card,
-              retainedHammingHost_edgeFinset_card])
-        have eventually_exists_pairGraph_free_dense_retainedHost :
-            ∃ baseSize depth : ℕ,
-              4 ≤ baseSize ∧
-              0 < depth ∧
-              1 < (depth : ℝ) * (certifiedWindowWidth / 2) ∧
-              ∀ᶠ dimension : ℕ in Filter.atTop,
-                ∃ retained : Set (Bool × HammingWord dimension),
-                  (pairGraphOverFin baseSize depth).Free
-                      (retainedHammingHost dimension
-                        (manuscriptHammingRadius dimension) retained) ∧
-                  hammingRetainedVertexCount dimension retained <
-                    3 * hammingRetentionProbability dimension *
-                      ((2 ^ dimension : ℕ) : ℝ) ∧
-                  hammingExpectedRetainedEdgeCount dimension
-                      (manuscriptHammingRadius dimension) / 2 ≤
-                    hammingRetainedEdgeCount dimension
-                      (manuscriptHammingRadius dimension) retained := by
-          have exists_hammingRetention_outside_event
-              (dimension : ℕ)
-              (event : Set (Set (Bool × HammingWord dimension)))
-              (hsmall : (hammingRetentionMeasure dimension).real event < 1) :
-              ∃ retained : Set (Bool × HammingWord dimension), retained ∉ event := by
-            let : MeasureTheory.IsProbabilityMeasure
-                (hammingRetentionMeasure dimension) :=
-              hammingRetentionMeasure_isProbability dimension
-            by_contra hnone
-            push Not at hnone
-            have hevent : event = Set.univ := Set.eq_univ_of_forall hnone
-            rw [hevent] at hsmall
-            simp at hsmall
-          have exists_actualPairLayer_exclusion_parameters :
-              ∃ baseSize depth : ℕ,
-                4 ≤ baseSize ∧
-                0 < depth ∧
-                1 < (depth : ℝ) * (certifiedWindowWidth / 2) ∧
-                ∀ layer : Fin depth,
-                  let layerSize :=
-                    Fintype.card (PairLayer baseSize layer.val)
-                  4 ≤ layerSize ∧
-                  empiricalEntropyError layerSize < entropySlack ∧
-                  (layerSize : ℝ) +
-                    3 * logTwo ((layerSize.choose 2 + 1 : ℕ) : ℝ) -
-                      entropySlack * (layerSize.choose 2 : ℝ) < -1 := by
-            obtain ⟨baseSize, hbase, hbase_conditions⟩ :=
-              exists_entropy_exclusion_base
-            obtain ⟨depth, hdepth, hdepth_window⟩ :=
-              exists_entropy_exclusion_depth
-            refine ⟨baseSize, depth, hbase, hdepth, hdepth_window, ?_⟩
-            intro layer
-            dsimp
-            have hsize : baseSize ≤ Fintype.card (PairLayer baseSize layer.val) :=
-              pairLayer_card_ge_base baseSize layer.val hbase
-            obtain ⟨herror, hfirst_moment⟩ :=
-              hbase_conditions
-                (Fintype.card (PairLayer baseSize layer.val)) hsize
-            exact ⟨hbase.trans hsize, herror, hfirst_moment⟩
-          have manuscriptSamplingFailureBound_tendsto_zero
-              (depth : ℕ) :
-              Tendsto
-                (manuscriptSamplingFailureBound depth)
-                atTop (𝓝 (2 / 3)) := by
-            have hammingRetentionProbability_mul_wordCount_inv_tendsto_zero :
-                Tendsto
-                  (fun dimension : ℕ =>
-                    1 / (hammingRetentionProbability dimension *
-                      ((2 ^ dimension : ℕ) : ℝ)))
-                  atTop (𝓝 0) := by
-              have htendsto := tendsto_inv_atTop_zero.comp
-                hammingRetentionProbability_mul_wordCount_tendsto_atTop
-              refine htendsto.congr' ?_
-              filter_upwards [] with dimension
-              simp only [Function.comp_apply, one_div]
-            have pairLayerExclusionProbability_tendsto_zero (depth : ℕ) :
-                Filter.Tendsto
-                  (fun dimension : ℕ =>
-                    (((2 * depth : ℕ) : ℝ)) *
-                      Real.exp (-(dimension : ℝ) * Real.log 2))
-                  Filter.atTop (nhds 0) := by
-              have exp_neg_dimension_log_two (dimension : ℕ) :
-                  Real.exp (-(dimension : ℝ) * Real.log 2) =
-                    ((1 / 2 : ℝ) ^ dimension) := by
-                calc
-                  Real.exp (-(dimension : ℝ) * Real.log 2) =
-                      Real.exp (-((dimension : ℝ) * Real.log 2)) := by
-                        congr 1
-                        ring
-                  _ = (Real.exp ((dimension : ℝ) * Real.log 2))⁻¹ :=
-                    Real.exp_neg _
-                  _ = ((2 : ℝ) ^ dimension)⁻¹ := by
-                    rw [Real.exp_nat_mul, Real.exp_log (by norm_num)]
-                  _ = ((1 / 2 : ℝ) ^ dimension) := by
-                    rw [← inv_pow]
-                    norm_num
-              have hgeometric :
-                  Filter.Tendsto
-                    (fun dimension : ℕ => (1 / 2 : ℝ) ^ dimension)
-                    Filter.atTop (nhds 0) :=
-                tendsto_pow_atTop_nhds_zero_of_lt_one (by norm_num) (by norm_num)
-              simp_rw [exp_neg_dimension_log_two]
-              simpa only [mul_zero] using
-                hgeometric.const_mul (((2 * depth : ℕ) : ℝ))
-            have manuscriptExpectedRetainedEdgeCount_inv_tendsto_zero :
-                Tendsto
-                  (fun dimension : ℕ =>
-                    1 / hammingExpectedRetainedEdgeCount dimension
-                      (manuscriptHammingRadius dimension))
-                  atTop (𝓝 0) := by
-              have manuscriptExpectedRetainedEdgeCount_tendsto_atTop :
-                  Tendsto
-                    (fun dimension : ℕ =>
-                      hammingExpectedRetainedEdgeCount dimension
-                        (manuscriptHammingRadius dimension))
-                    atTop atTop := by
-                have sampledHammingEdgeEntropyRate_pos : 0 < sampledHammingEdgeEntropyRate := by
-                  have hwindow := midpointBeta_lt_upper_unconditional
-                  unfold entropyUpperEndpoint at hwindow
-                  have hbeta := midpointBeta_lt_one
-                  have hbits : 0 < 1 - 2 * midpointBeta + binaryEntropy tau := by nlinarith
-                  have hentropy : Real.binEntropy tau = binaryEntropy tau * Real.log 2 := by
-                    unfold binaryEntropy
-                    field_simp [log_two_pos.ne']
-                  unfold sampledHammingEdgeEntropyRate
-                  rw [hentropy]
-                  nlinarith [mul_pos hbits log_two_pos]
-                have hrate := sampledHammingEdgeEntropyRate_pos
-                have hloss : 0 < sampledHammingEdgeEntropyRate / 2 := by positivity
-                have hlower := eventually_manuscriptExpectedRetainedEdge_entropy_lower
-                  (sampledHammingEdgeEntropyRate / 2) hloss
-                have hgrowth := exp_mul_div_nat_succ_tendsto_atTop
-                  (sampledHammingEdgeEntropyRate / 2) hloss
-                have hhalf :
-                    sampledHammingEdgeEntropyRate -
-                        sampledHammingEdgeEntropyRate / 2 =
-                      sampledHammingEdgeEntropyRate / 2 := by
-                  ring
-                apply tendsto_atTop_mono' atTop _ hgrowth
-                filter_upwards [hlower] with dimension hdimension
-                simpa only [hhalf, mul_comm] using hdimension
-              have htendsto := tendsto_inv_atTop_zero.comp
-                manuscriptExpectedRetainedEdgeCount_tendsto_atTop
-              refine htendsto.congr' ?_
-              filter_upwards [] with dimension
-              simp only [Function.comp_apply, one_div]
-            have hexclusion := pairLayerExclusionProbability_tendsto_zero depth
-            have hvertices : Tendsto (fun _ : ℕ => (2 / 3 : ℝ)) atTop (𝓝 (2 / 3)) :=
-              tendsto_const_nhds
-            have hedges :=
-              manuscriptExpectedRetainedEdgeCount_inv_tendsto_zero.const_mul 4
-            have hwords :=
-              hammingRetentionProbability_mul_wordCount_inv_tendsto_zero.const_mul 8
-            have htotal := (hexclusion.add hvertices).add (hedges.add hwords)
-            have htotal_zero :
-                Tendsto
-                  (fun dimension : ℕ =>
-                    (((2 * depth : ℕ) : ℝ)) *
-                        Real.exp (-(dimension : ℝ) * Real.log 2) +
-                      2 / 3 +
-                      (4 * (1 / hammingExpectedRetainedEdgeCount dimension
-                          (manuscriptHammingRadius dimension)) +
-                        8 * (1 / (hammingRetentionProbability dimension *
-                          ((2 ^ dimension : ℕ) : ℝ)))))
-                  atTop (𝓝 (2 / 3)) := by
-              simpa only [mul_zero, add_zero, zero_add] using htotal
-            apply htotal_zero.congr'
-            filter_upwards [] with dimension
-            unfold manuscriptSamplingFailureBound
-            push_cast
-            simp only [div_eq_mul_inv]
-            ring
-          have manuscriptSamplingFailureEvent_real_le
-              {depth dimension : ℕ}
-              (layerSizes : Fin depth → ℕ)
-              (hdimension : 0 < dimension)
-              (hparents : ∀ layer, 4 ≤ layerSizes layer)
-              (hbase : ∀ layer,
-                (layerSizes layer : ℝ) +
-                  3 * logTwo
-                    (((layerSizes layer).choose 2 + 1 : ℕ) : ℝ) -
-                    entropySlack * ((layerSizes layer).choose 2 : ℝ) < -1) :
-              (hammingRetentionMeasure dimension).real
-                (manuscriptSamplingFailureEvent layerSizes dimension) ≤
-                  manuscriptSamplingFailureBound depth dimension := by
-            have hammingRetainedVertexCount_upper_tail_probability_le
-                (dimension : ℕ) :
-                (hammingRetentionMeasure dimension).real
-                  {retained : Set (Bool × HammingWord dimension) |
-                    3 * hammingRetentionProbability dimension *
-                        ((2 ^ dimension : ℕ) : ℝ) ≤
-                      hammingRetainedVertexCount dimension retained} ≤
-                  2 / 3 := by
-              let : MeasureTheory.IsProbabilityMeasure (hammingRetentionMeasure dimension) :=
-                hammingRetentionMeasure_isProbability dimension
-              have hp := hammingRetentionProbability_pos dimension
-              have hmarkov := MeasureTheory.mul_meas_ge_le_integral_of_nonneg
-                (Filter.Eventually.of_forall fun retained => by
-                  unfold hammingRetainedVertexCount
-                  exact Finset.sum_nonneg fun _ _ => by split_ifs <;> norm_num)
-                (hammingRetentionMeasure_integrable dimension (hammingRetainedVertexCount dimension))
-                (3 * hammingRetentionProbability dimension * ((2 ^ dimension : ℕ) : ℝ))
-              rw [hammingRetainedVertexCount_integral_eq, hammingExpectedRetainedVertexCount_eq] at hmarkov
-              rw [le_div_iff₀ (by norm_num : (0:ℝ) < 3)]
-              nlinarith [show (0:ℝ) < hammingRetentionProbability dimension * ((2 ^ dimension : ℕ) : ℝ) by positivity]
-            let vertexFailure : Set (Set (Bool × HammingWord dimension)) :=
-              {retained : Set (Bool × HammingWord dimension) |
-                3 * hammingRetentionProbability dimension *
-                    ((2 ^ dimension : ℕ) : ℝ) ≤
-                  hammingRetainedVertexCount dimension retained}
-            let edgeFailure : Set (Set (Bool × HammingWord dimension)) :=
-              {retained : Set (Bool × HammingWord dimension) |
-                hammingRetainedEdgeCount dimension
-                    (manuscriptHammingRadius dimension) retained <
-                  hammingExpectedRetainedEdgeCount dimension
-                    (manuscriptHammingRadius dimension) / 2}
-            change
-              (hammingRetentionMeasure dimension).real
-                ((badPairLayersRetentionEvent layerSizes dimension ∪
-                  vertexFailure) ∪ edgeFailure) ≤
-                  manuscriptSamplingFailureBound depth dimension
-            calc
-              (hammingRetentionMeasure dimension).real
-                ((badPairLayersRetentionEvent layerSizes dimension ∪
-                  vertexFailure) ∪ edgeFailure) ≤
-                ((hammingRetentionMeasure dimension).real
-                  (badPairLayersRetentionEvent layerSizes dimension) +
-                 (hammingRetentionMeasure dimension).real vertexFailure) +
-                  (hammingRetentionMeasure dimension).real edgeFailure := by
-                calc
-                  (hammingRetentionMeasure dimension).real
-                    ((badPairLayersRetentionEvent layerSizes dimension ∪
-                      vertexFailure) ∪ edgeFailure) ≤
-                    (hammingRetentionMeasure dimension).real
-                      (badPairLayersRetentionEvent layerSizes dimension ∪
-                        vertexFailure) +
-                      (hammingRetentionMeasure dimension).real edgeFailure :=
-                        MeasureTheory.measureReal_union_le _ _
-                  _ ≤ ((hammingRetentionMeasure dimension).real
-                        (badPairLayersRetentionEvent layerSizes dimension) +
-                      (hammingRetentionMeasure dimension).real vertexFailure) +
-                      (hammingRetentionMeasure dimension).real edgeFailure := by
-                        gcongr
-                        exact MeasureTheory.measureReal_union_le _ _
-              _ ≤ ((((2 * depth : ℕ) : ℝ)) *
-                    Real.exp (-(dimension : ℝ) * Real.log 2) +
-                  2 / 3) +
-                  (4 / hammingExpectedRetainedEdgeCount dimension
-                      (manuscriptHammingRadius dimension) +
-                    8 / (hammingRetentionProbability dimension *
-                      ((2 ^ dimension : ℕ) : ℝ))) := by
-                gcongr
-                · exact badPairLayersRetentionEvent_real_le
-                    layerSizes hdimension hparents hbase
-                · exact hammingRetainedVertexCount_upper_tail_probability_le dimension
-                · exact hammingRetainedEdgeCount_lower_tail_probability_le
-                    dimension (manuscriptHammingRadius dimension)
-              _ = manuscriptSamplingFailureBound depth dimension := by rfl
-          have pairGraphOverFin_free_of_manuscript_exclusion
-              {baseSize depth dimension : ℕ}
-              (hbase : 4 ≤ baseSize)
-              (hdimension : 0 < dimension)
-              (hdepth : 1 < (depth : ℝ) * (certifiedWindowWidth / 2))
-              (retained : Set (Bool × HammingWord dimension))
-              (hexclusion :
-                ∀ (side : Bool) (layer : Fin depth),
-                  retained ∉
-                    badPairLayerRetentionEvent
-                      (Fintype.card (PairLayer baseSize layer.val))
-                      dimension side (midpointBeta - entropySlack))
-              (herror :
-                ∀ layer : Fin depth,
-                  empiricalEntropyError
-                    (Fintype.card (PairLayer baseSize layer.val)) < entropySlack) :
-              (pairGraphOverFin baseSize depth).Free
-                (retainedHammingHost dimension
-                  (manuscriptHammingRadius dimension) retained) := by
-            exact pairGraphOverFin_free_of_layer_exclusion
-              hbase hdimension hdepth
-              (manuscriptHammingRadius_le dimension)
-              retained hexclusion herror
-          obtain ⟨baseSize, depth, hbase, hdepth, hdepth_window, hlayers⟩ :=
-            exists_actualPairLayer_exclusion_parameters
-          let layerSizes : Fin depth → ℕ := fun layer =>
-            Fintype.card (PairLayer baseSize layer.val)
-          have hparents : ∀ layer, 4 ≤ layerSizes layer :=
-            fun layer => (hlayers layer).1
-          have hfirst_moment :
-              ∀ layer,
-                (layerSizes layer : ℝ) +
-                  3 * logTwo
-                    (((layerSizes layer).choose 2 + 1 : ℕ) : ℝ) -
-                    entropySlack * ((layerSizes layer).choose 2 : ℝ) < -1 :=
-            fun layer => (hlayers layer).2.2
-          have hsmall :
-              ∀ᶠ dimension : ℕ in Filter.atTop,
-                manuscriptSamplingFailureBound depth dimension < 1 :=
-            (tendsto_order.1
-              (manuscriptSamplingFailureBound_tendsto_zero depth)).2
-                1 (by norm_num)
-          refine ⟨baseSize, depth, hbase, hdepth, hdepth_window, ?_⟩
-          filter_upwards [hsmall, Filter.eventually_gt_atTop 0] with dimension
-            hbound hdimension
-          obtain ⟨retained, houtside⟩ :=
-            exists_hammingRetention_outside_event dimension
-              (manuscriptSamplingFailureEvent layerSizes dimension)
-              ((manuscriptSamplingFailureEvent_real_le layerSizes
-                hdimension hparents hfirst_moment).trans_lt hbound)
-          have hexclusion :
-              ∀ (side : Bool) (layer : Fin depth),
-                retained ∉
-                  badPairLayerRetentionEvent
-                    (layerSizes layer) dimension side
-                      (midpointBeta - entropySlack) := by
-            intro side layer hbad
-            exact houtside (Or.inl (Or.inl (Set.mem_iUnion.mpr
-              ⟨side, Set.mem_iUnion.mpr ⟨layer, hbad⟩⟩)))
-          have hvertices :
-              hammingRetainedVertexCount dimension retained <
-                3 * hammingRetentionProbability dimension *
-                  ((2 ^ dimension : ℕ) : ℝ) :=
-            lt_of_not_ge fun hlarge => houtside (Or.inl (Or.inr hlarge))
-          have hedges :
-              hammingExpectedRetainedEdgeCount dimension
-                  (manuscriptHammingRadius dimension) / 2 ≤
-                hammingRetainedEdgeCount dimension
-                  (manuscriptHammingRadius dimension) retained :=
-            le_of_not_gt fun hlow => houtside (Or.inr hlow)
-          exact ⟨retained,
-            pairGraphOverFin_free_of_manuscript_exclusion
-              hbase hdimension hdepth_window retained hexclusion
-              (fun layer => (hlayers layer).2.1),
-            hvertices, hedges⟩
-        (open Classical in
-          have retainedVertex_card_le_manuscriptVertexCount
-              (dimension : ℕ)
-              (retained : Set (Bool × HammingWord dimension))
-              (hvertices :
-                hammingRetainedVertexCount dimension retained <
-                  3 * hammingRetentionProbability dimension *
-                    ((2 ^ dimension : ℕ) : ℝ)) :
-              Fintype.card retained ≤ manuscriptVertexCount dimension := by
-            (open Classical in
-              have hammingRetainedVertexCount_eq_card
-                  (dimension : ℕ)
-                  (retained : Set (Bool × HammingWord dimension)) :
-                  hammingRetainedVertexCount dimension retained =
-                    (Fintype.card retained : ℝ) := by
-                classical
-                simp [hammingRetainedVertexCount, Fintype.card_subtype])
-            have hreal : (Fintype.card retained : ℝ) ≤ (manuscriptVertexCount dimension : ℝ) := by
-              calc
-                (Fintype.card retained : ℝ) =
-                    hammingRetainedVertexCount dimension retained :=
-                  (hammingRetainedVertexCount_eq_card dimension retained).symm
-                _ ≤ 3 * hammingRetentionProbability dimension *
-                      ((2 ^ dimension : ℕ) : ℝ) := hvertices.le
-                _ ≤ (⌈3 * hammingRetentionProbability dimension *
-                      ((2 ^ dimension : ℕ) : ℝ)⌉₊ : ℝ) :=
-                  Nat.le_ceil _
-                _ = (manuscriptVertexCount dimension : ℝ) := rfl
-            exact_mod_cast hreal)
-        obtain ⟨baseSize, depth, hbase, hdepth,
-          hdepth_window, hhosts⟩ :=
-          eventually_exists_pairGraph_free_dense_retainedHost
-        refine ⟨baseSize, depth, hbase, hdepth, hdepth_window, ?_⟩
-        filter_upwards [hhosts] with dimension hhost
-        obtain ⟨retained, hfree, hvertices, hedges⟩ := hhost
-        have hcard :=
-          retainedVertex_card_le_manuscriptVertexCount
-            dimension retained hvertices
-        have hembedding : Nonempty (retained ↪ Fin (manuscriptVertexCount dimension)) := by
-          apply Function.Embedding.nonempty_of_card_le
-          simpa using hcard
-        obtain ⟨embedding⟩ := hembedding
-        let paddedHost : SimpleGraph (Fin (manuscriptVertexCount dimension)) :=
-          (retainedHammingHost dimension
-            (manuscriptHammingRadius dimension) retained).map embedding
-        have hpadded_free : (pairGraphOverFin baseSize depth).Free paddedHost := by
-          exact CompactnessConjecture.free_map_of_no_isolated
-            (pairGraphOverFin baseSize depth)
-            (pairGraphOverFin_forall_exists_adj baseSize depth hbase hdepth)
-            embedding hfree
-        have hpadded_edges :
-            paddedHost.edgeFinset.card ≤
-              SimpleGraph.extremalNumber
-                (manuscriptVertexCount dimension)
-                (pairGraphOverFin baseSize depth) := by
-          simpa using
-            (SimpleGraph.card_edgeFinset_le_extremalNumber hpadded_free)
-        calc
-          hammingExpectedRetainedEdgeCount dimension
-              (manuscriptHammingRadius dimension) / 2 ≤
-            hammingRetainedEdgeCount dimension
-              (manuscriptHammingRadius dimension) retained := hedges
-          _ = ((retainedHammingHost dimension
-              (manuscriptHammingRadius dimension) retained).edgeFinset.card : ℝ) :=
-            hammingRetainedEdgeCount_eq_edgeFinset_card
-              dimension (manuscriptHammingRadius dimension) retained
-          _ = (paddedHost.edgeFinset.card : ℝ) := by
-            congr 1
-            exact (SimpleGraph.card_edgeFinset_map embedding
-              (retainedHammingHost dimension
-                (manuscriptHammingRadius dimension) retained)).symm
-          _ ≤ (SimpleGraph.extremalNumber
-              (manuscriptVertexCount dimension)
-              (pairGraphOverFin baseSize depth) : ℝ) := by
-            exact_mod_cast hpadded_edges)
-    have eventually_manuscriptVertexCount_power_le_expectedRetainedEdge :
-        ∀ᶠ dimension : ℕ in Filter.atTop,
-          (manuscriptVertexCount dimension : ℝ) ^
-              manuscriptExtremalPower ≤
-            hammingExpectedRetainedEdgeCount dimension
-              (manuscriptHammingRadius dimension) / 2 := by
-      have sampledHammingEdgeEntropyRate_eq_manuscriptExtremalPower :
-          sampledHammingEdgeEntropyRate =
-            (1 - midpointBeta) * manuscriptExtremalPower * Real.log 2 +
-              2 * manuscriptEntropyGap := by
-        have hmidpoint : entropyUpperEndpoint - midpointBeta = certifiedWindowWidth / 2 := by
-          have hwindow := entropyWindow_eq_certifiedWindowWidth
-          unfold midpointBeta
-          linarith
-        have hupper : binaryEntropy tau = (entropyUpperEndpoint + 1) / 2 := by
-          unfold entropyUpperEndpoint
-          ring
-        have hgain : (1 - midpointBeta) * exponentGain = certifiedWindowWidth / 8 := by
-          have hnonzero : 1 - midpointBeta ≠ 0 :=
-            (sub_pos.mpr midpointBeta_lt_one).ne'
-          unfold exponentGain
-          field_simp [hnonzero]
-        have hbits :
-            1 - 2 * midpointBeta + binaryEntropy tau =
-              (1 - midpointBeta) *
-                  ((3 : ℝ) / 2 + exponentGain) +
-                certifiedWindowWidth / 8 := by
-          nlinarith [hmidpoint, hupper, hgain]
-        have hentropy : Real.binEntropy tau = binaryEntropy tau * Real.log 2 := by
-          unfold binaryEntropy
-          field_simp [log_two_pos.ne']
-        calc
-          sampledHammingEdgeEntropyRate =
-              (1 - 2 * midpointBeta + binaryEntropy tau) *
-                Real.log 2 := by
-            unfold sampledHammingEdgeEntropyRate
-            rw [hentropy]
-            ring
-          _ = ((1 - midpointBeta) *
-                ((3 : ℝ) / 2 + exponentGain) +
-                certifiedWindowWidth / 8) * Real.log 2 := by
-            rw [hbits]
-          _ = (1 - midpointBeta) *
-                manuscriptExtremalPower * Real.log 2 +
-              2 * manuscriptEntropyGap := by
-            unfold manuscriptExtremalPower manuscriptEntropyGap
-            ring
-      have eventually_manuscriptVertexCount_le_four_wordMean :
-          ∀ᶠ dimension : ℕ in Filter.atTop,
-            (manuscriptVertexCount dimension : ℝ) ≤
-              4 * (hammingRetentionProbability dimension *
-                ((2 ^ dimension : ℕ) : ℝ)) := by
-        have manuscriptVertexCount_le_four_wordMean
-            (dimension : ℕ)
-            (hmean :
-              1 ≤ hammingRetentionProbability dimension *
-                ((2 ^ dimension : ℕ) : ℝ)) :
-            (manuscriptVertexCount dimension : ℝ) ≤
-              4 * (hammingRetentionProbability dimension *
-                ((2 ^ dimension : ℕ) : ℝ)) := by
-          have hargument :
-              0 ≤ 3 * hammingRetentionProbability dimension *
-                ((2 ^ dimension : ℕ) : ℝ) := by
-            positivity [hammingRetentionProbability_pos dimension]
-          have hceiling :
-              (manuscriptVertexCount dimension : ℝ) <
-                3 * hammingRetentionProbability dimension *
-                  ((2 ^ dimension : ℕ) : ℝ) + 1 := by
-            unfold manuscriptVertexCount
-            exact Nat.ceil_lt_add_one hargument
-          nlinarith
-        have hlarge := Filter.tendsto_atTop.1
-          hammingRetentionProbability_mul_wordCount_tendsto_atTop (1 : ℝ)
-        filter_upwards [hlarge] with dimension hdimension
-        exact manuscriptVertexCount_le_four_wordMean dimension hdimension
-      have eventually_manuscriptEntropyGap_dominates_power_constant :
-          ∀ᶠ dimension : ℕ in Filter.atTop,
-            2 * (4 : ℝ) ^ manuscriptExtremalPower ≤
-              Real.exp (manuscriptEntropyGap * (dimension : ℝ)) /
-                ((dimension + 1 : ℕ) : ℝ) := by
-        exact Filter.tendsto_atTop.1
-          (exp_mul_div_nat_succ_tendsto_atTop
-            manuscriptEntropyGap manuscriptEntropyGap_pos)
-          (2 * (4 : ℝ) ^ manuscriptExtremalPower)
-      have hlower :=
-        eventually_manuscriptExpectedRetainedEdge_entropy_lower
-          manuscriptEntropyGap manuscriptEntropyGap_pos
-      have hvertex :=
-        eventually_manuscriptVertexCount_le_four_wordMean
-      have hconstant :=
-        eventually_manuscriptEntropyGap_dominates_power_constant
-      filter_upwards [hlower, hvertex, hconstant] with dimension
-        hedge_lower hvertex_bound hconstant_bound
-      have hconstant_half :
-          (4 : ℝ) ^ manuscriptExtremalPower ≤
-            (Real.exp (manuscriptEntropyGap * (dimension : ℝ)) /
-              ((dimension + 1 : ℕ) : ℝ)) / 2 := by
-        linarith
-      have hexponent :
-          ((1 - midpointBeta) * (dimension : ℝ) * Real.log 2) *
-                manuscriptExtremalPower +
-              manuscriptEntropyGap * (dimension : ℝ) =
-            (dimension : ℝ) *
-              (sampledHammingEdgeEntropyRate - manuscriptEntropyGap) := by grind
-      calc
-        (manuscriptVertexCount dimension : ℝ) ^
-            manuscriptExtremalPower ≤
-          (4 * (hammingRetentionProbability dimension *
-            ((2 ^ dimension : ℕ) : ℝ))) ^
-              manuscriptExtremalPower := by
-            apply Real.rpow_le_rpow
-            · positivity
-            · exact hvertex_bound
-            · exact manuscriptExtremalPower_pos.le
-        _ = (4 : ℝ) ^ manuscriptExtremalPower *
-            Real.exp
-              (((1 - midpointBeta) * (dimension : ℝ) * Real.log 2) *
-                manuscriptExtremalPower) := by
-          rw [hammingRetentionProbability_mul_wordCount_eq_exp,
-            Real.mul_rpow (by norm_num) (Real.exp_pos _).le,
-            ← Real.exp_mul]
-        _ ≤ Real.exp
-              (((1 - midpointBeta) * (dimension : ℝ) * Real.log 2) *
-                manuscriptExtremalPower) *
-            ((Real.exp (manuscriptEntropyGap * (dimension : ℝ)) /
-              ((dimension + 1 : ℕ) : ℝ)) / 2) := by
-          calc
-            (4 : ℝ) ^ manuscriptExtremalPower *
-                Real.exp
-                  (((1 - midpointBeta) * (dimension : ℝ) * Real.log 2) *
-                    manuscriptExtremalPower) =
-              Real.exp
-                  (((1 - midpointBeta) * (dimension : ℝ) * Real.log 2) *
-                    manuscriptExtremalPower) *
-                (4 : ℝ) ^ manuscriptExtremalPower := by ring
-            _ ≤ Real.exp
-                  (((1 - midpointBeta) * (dimension : ℝ) * Real.log 2) *
-                    manuscriptExtremalPower) *
-                ((Real.exp (manuscriptEntropyGap * (dimension : ℝ)) /
-                  ((dimension + 1 : ℕ) : ℝ)) / 2) :=
-              mul_le_mul_of_nonneg_left hconstant_half
-                (Real.exp_pos _).le
-        _ = (Real.exp
-              (((1 - midpointBeta) * (dimension : ℝ) * Real.log 2) *
-                  manuscriptExtremalPower +
-                manuscriptEntropyGap * (dimension : ℝ)) /
-              ((dimension + 1 : ℕ) : ℝ)) / 2 := by
-          rw [Real.exp_add]
-          ring
-        _ = (Real.exp
-              ((dimension : ℝ) *
-                (sampledHammingEdgeEntropyRate - manuscriptEntropyGap)) /
-              ((dimension + 1 : ℕ) : ℝ)) / 2 := by
-          rw [hexponent]
-        _ ≤ hammingExpectedRetainedEdgeCount dimension
-              (manuscriptHammingRadius dimension) / 2 := by
-          gcongr
-    obtain ⟨baseSize, depth, hbase, hdepth,
-      hdepth_window, hextremal⟩ :=
-      eventually_expectedRetainedEdge_le_extremalNumber
-    refine ⟨baseSize, depth, hbase, hdepth, hdepth_window, ?_⟩
-    filter_upwards
-      [eventually_manuscriptVertexCount_power_le_expectedRetainedEdge,
-        hextremal] with dimension hpower hbound
-    exact hpower.trans hbound
-  have manuscriptVertexCount_succ_le_two_mul
-      (dimension : ℕ) :
-      manuscriptVertexCount (dimension + 1) ≤
-        2 * manuscriptVertexCount dimension := by
-    have hfactor : Real.exp ((1 - midpointBeta) * Real.log 2) ≤ (2 : ℝ) := by
-      calc
-        Real.exp ((1 - midpointBeta) * Real.log 2) ≤
-            Real.exp (Real.log 2) := by
-          apply Real.exp_le_exp.mpr
-          nlinarith [mul_pos midpointBeta_pos log_two_pos]
-        _ = 2 := Real.exp_log (by norm_num)
-    have hrecurrence :
-        hammingRetentionProbability (dimension + 1) *
-            ((2 ^ (dimension + 1) : ℕ) : ℝ) =
-          Real.exp ((1 - midpointBeta) * Real.log 2) *
-            (hammingRetentionProbability dimension *
-              ((2 ^ dimension : ℕ) : ℝ)) := by
-      rw [hammingRetentionProbability_mul_wordCount_eq_exp,
-        hammingRetentionProbability_mul_wordCount_eq_exp,
-        ← Real.exp_add]
-      congr 1
-      push_cast
-      ring
-    unfold manuscriptVertexCount
-    apply Nat.ceil_le.mpr
-    norm_num only [Nat.cast_mul, Nat.cast_ofNat]
-    calc
-      3 * hammingRetentionProbability (dimension + 1) *
-          ((2 ^ (dimension + 1) : ℕ) : ℝ) =
-        Real.exp ((1 - midpointBeta) * Real.log 2) *
-          (3 * hammingRetentionProbability dimension *
-            ((2 ^ dimension : ℕ) : ℝ)) := by
-          rw [show
-            3 * hammingRetentionProbability (dimension + 1) *
-                ((2 ^ (dimension + 1) : ℕ) : ℝ) =
-              3 * (hammingRetentionProbability (dimension + 1) *
-                ((2 ^ (dimension + 1) : ℕ) : ℝ)) by ring,
-            hrecurrence]
-          ring
-      _ ≤ 2 * (3 * hammingRetentionProbability dimension *
-            ((2 ^ dimension : ℕ) : ℝ)) := by
-          exact mul_le_mul_of_nonneg_right hfactor (by
-            positivity [hammingRetentionProbability_pos dimension])
-      _ ≤ 2 *
-            (⌈3 * hammingRetentionProbability dimension *
-              ((2 ^ dimension : ℕ) : ℝ)⌉₊ : ℝ) := by
-          gcongr
-          exact Nat.le_ceil _
-  have exists_manuscriptVertexCount_bracket
-      (minimum n : ℕ)
-      (hminimum : manuscriptVertexCount minimum ≤ n) :
-      ∃ dimension : ℕ,
-        minimum ≤ dimension ∧
-        manuscriptVertexCount dimension ≤ n ∧
-        n < manuscriptVertexCount (dimension + 1) := by
-    have manuscriptVertexCount_tendsto_atTop :
-        Filter.Tendsto manuscriptVertexCount Filter.atTop Filter.atTop := by
-      have hscaled :
-          Filter.Tendsto
-            (fun dimension : ℕ =>
-              3 * (hammingRetentionProbability dimension *
-                ((2 ^ dimension : ℕ) : ℝ)))
-            Filter.atTop Filter.atTop :=
-        hammingRetentionProbability_mul_wordCount_tendsto_atTop.const_mul_atTop
-          (by norm_num)
-      have hceiling := tendsto_nat_ceil_atTop.comp hscaled
-      apply hceiling.congr'
-      filter_upwards [] with dimension
-      change
-        ⌈3 * (hammingRetentionProbability dimension *
-          ((2 ^ dimension : ℕ) : ℝ))⌉₊ =
-          manuscriptVertexCount dimension
-      unfold manuscriptVertexCount
-      congr 1
-      ring
-    have hlarge : ∀ᶠ dimension : ℕ in Filter.atTop, n < manuscriptVertexCount dimension := by
-      have hevent := Filter.tendsto_atTop.1
-        manuscriptVertexCount_tendsto_atTop (n + 1)
-      filter_upwards [hevent] with dimension hdimension
-      omega
-    obtain ⟨dimension, hdimension, hafter⟩ :=
-      (hlarge.and (Filter.eventually_ge_atTop minimum)).exists
-    have hexists : ∃ offset : ℕ, n < manuscriptVertexCount (minimum + offset) := by
-      refine ⟨dimension - minimum, ?_⟩
-      rw [Nat.add_sub_of_le hafter]
-      exact hdimension
-    let offset : ℕ := Nat.find hexists
-    have hnext : n < manuscriptVertexCount (minimum + offset) :=
-      Nat.find_spec hexists
-    have hoffset : 0 < offset := by grind
-    refine ⟨minimum + (offset - 1), by omega, ?_, ?_⟩
-    · have hbefore :
-          ¬ n < manuscriptVertexCount (minimum + (offset - 1)) := by
-        exact Nat.find_min hexists (by omega)
-      exact Nat.le_of_not_gt hbefore
-    · rw [show minimum + (offset - 1) + 1 = minimum + offset by omega]
-      exact hnext
   classical
-  obtain ⟨baseSize, depth, hbase, hdepth,
-    hdepth_window, hsubsequence⟩ :=
-    eventually_manuscriptVertexCount_power_le_extremalNumber
-  have hwidth : certifiedWindowWidth < 1 := by
-    rw [← entropyWindow_eq_certifiedWindowWidth]
-    linarith [entropyLowerEndpoint_pos, entropyUpperEndpoint_lt_one]
-  have hproduct : 0 ≤ (depth : ℝ) * (1 - certifiedWindowWidth) :=
-    mul_nonneg (Nat.cast_nonneg depth) (sub_nonneg.mpr hwidth.le)
-  have hdepth_real : (2 : ℝ) < (depth : ℝ) := by nlinarith
-  have hdepth_nat : 2 < depth := by exact_mod_cast hdepth_real
-  have hdepth_two : 2 ≤ depth := by omega
-  let forbidden :
-      SimpleGraph (Fin (Fintype.card (PairVertex baseSize depth))) :=
-    pairGraphOverFin baseSize depth
-  have hnoisolated :
-      ∀ vertex : Fin (Fintype.card (PairVertex baseSize depth)),
-        ∃ neighbor, forbidden.Adj vertex neighbor := by
-    exact pairGraphOverFin_forall_exists_adj
-      baseSize depth hbase hdepth
-  refine ⟨Fintype.card (PairVertex baseSize depth), forbidden,
-    pairGraphOverFin_connected baseSize depth (by omega) hdepth,
-    pairGraphOverFin_isBipartite baseSize depth,
-    pairGraphOverFin_isTwoDegenerate baseSize depth,
-    ?_,
-    1 / (2 : ℝ) ^ manuscriptExtremalPower,
-    exponentGain, ?_, exponentGain_pos, ?_⟩
-  · simpa only [forbidden] using
-      pairGraphOverFin_bipartition_maximum_degree_gt_two
-        baseSize depth hbase hdepth_two
-  · exact one_div_pos.mpr
-      (Real.rpow_pos_of_pos (by norm_num) manuscriptExtremalPower)
-  · obtain ⟨minimum, hminimum⟩ :=
-      Filter.eventually_atTop.1 hsubsequence
-    apply Filter.eventually_atTop.2
-    refine ⟨manuscriptVertexCount minimum, ?_⟩
-    intro n hn
-    obtain ⟨dimension, hdimension, hbelow, habove⟩ :=
-      exists_manuscriptVertexCount_bracket minimum n hn
-    have hdouble :=
-      manuscriptVertexCount_succ_le_two_mul dimension
-    have hn_bound : n ≤ 2 * manuscriptVertexCount dimension := by omega
-    have hn_real : (n : ℝ) ≤ 2 * (manuscriptVertexCount dimension : ℝ) := by exact_mod_cast hn_bound
-    have hsubseq := hminimum dimension hdimension
-    have hmonotone :
-        SimpleGraph.extremalNumber
-            (manuscriptVertexCount dimension) forbidden ≤
-          SimpleGraph.extremalNumber n forbidden :=
-      CompactnessConjecture.extremalNumber_monotone_of_no_isolated
-        forbidden hnoisolated hbelow
-    change
-      (1 / (2 : ℝ) ^ manuscriptExtremalPower) *
-          (n : ℝ) ^ manuscriptExtremalPower ≤
-        (SimpleGraph.extremalNumber n forbidden : ℝ)
-    calc
-      (1 / (2 : ℝ) ^ manuscriptExtremalPower) *
-          (n : ℝ) ^ manuscriptExtremalPower ≤
-        (1 / (2 : ℝ) ^ manuscriptExtremalPower) *
-          (2 * (manuscriptVertexCount dimension : ℝ)) ^
-            manuscriptExtremalPower := by
-          apply mul_le_mul_of_nonneg_left
-          · exact Real.rpow_le_rpow
-              (Nat.cast_nonneg n) hn_real
-              manuscriptExtremalPower_pos.le
-          · positivity
-      _ = (manuscriptVertexCount dimension : ℝ) ^
-            manuscriptExtremalPower := by
-          rw [Real.mul_rpow (by norm_num)
-            (Nat.cast_nonneg (manuscriptVertexCount dimension))]
-          have htwo : (2 : ℝ) ^ manuscriptExtremalPower ≠ 0 :=
-            (Real.rpow_pos_of_pos (by norm_num)
-              manuscriptExtremalPower).ne'
-          field_simp [htwo]
-      _ ≤ (SimpleGraph.extremalNumber
-            (manuscriptVertexCount dimension) forbidden : ℝ) :=
-          hsubseq
-      _ ≤ (SimpleGraph.extremalNumber n forbidden : ℝ) := by exact_mod_cast hmonotone
+  obtain ⟨baseSize, depth, hbase, hdepth, hw, hext⟩ :=
+    eventually_expectedRetainedEdge_le_extremalNumber
+  have hdepth2 : 2 ≤ depth := by
+    have : certifiedWindowWidth < 1 := by
+      rw [← entropyWindow_eq_certifiedWindowWidth]
+      linarith [entropyLowerEndpoint_pos, entropyUpperEndpoint_lt_one]
+    have : (2 : ℝ) < depth := by nlinarith [(Nat.cast_nonneg depth : (0 : ℝ) ≤ depth)]
+    exact_mod_cast this.le
+  set G := (pairParentSystem baseSize depth).graph
+  set iso := pairGraphOverFinIso baseSize depth
+  set H := pairGraphOverFin baseSize depth
+  refine ⟨_, H, pairGraphOverFin_connected baseSize depth (by omega) hdepth, ?_, ?_,
+    pairGraphOverFin_bipartition_maximum_degree_gt_two baseSize depth hbase hdepth2,
+    1 / 2 ^ manuscriptExtremalPower, exponentGain, by positivity, exponentGain_pos, ?_⟩
+  · obtain ⟨c⟩ := ParentSystem.graph_isBipartite (pairParentSystem baseSize depth)
+    exact ⟨c.comp iso.symm.toHom⟩
+  · intro s hs
+    obtain ⟨v, hv, hcard⟩ := ParentSystem.graph_isTwoDegenerate (pairParentSystem baseSize depth)
+      (s.map iso.symm.toEquiv.toEmbedding) (hs.map)
+    obtain ⟨w, hw, rfl⟩ := Finset.mem_map.mp hv
+    refine ⟨w, hw, le_trans (le_of_eq ?_) hcard⟩
+    refine Finset.card_bij (fun u _ => iso.symm u) (fun u hu => ?_) (fun _ _ _ _ h => iso.symm.injective h)
+      (fun u hu => ⟨iso u, ?_, by simp⟩)
+    · simp only [neighborsWithin, Finset.mem_filter, Finset.mem_map] at hu ⊢
+      exact ⟨⟨u, hu.1, rfl⟩, iso.symm.map_adj_iff.mpr hu.2⟩
+    · simp only [neighborsWithin, Finset.mem_filter, Finset.mem_map] at hu ⊢
+      obtain ⟨⟨x, hx, rfl⟩, hadj⟩ := hu
+      exact ⟨by simpa using hx, (iso.symm.map_adj_iff).mp (by simpa using hadj)⟩
+  -- transfer from the subsequence `n_d` to all `n`, using `n_{d+1} ≤ 2 n_d`
+  have hdouble (d : ℕ) : manuscriptVertexCount (d + 1) ≤ 2 * manuscriptVertexCount d := by
+    have hf : Real.exp ((1 - midpointBeta) * Real.log 2) ≤ 2 := by
+      calc _ ≤ Real.exp (Real.log 2) := Real.exp_le_exp.mpr (by
+              nlinarith [mul_pos midpointBeta_pos log_two_pos])
+        _ = 2 := Real.exp_log two_pos
+    have hrec : 3 * hammingRetentionProbability (d + 1) * ((2 ^ (d + 1) : ℕ) : ℝ) =
+        Real.exp ((1 - midpointBeta) * Real.log 2) *
+          (3 * hammingRetentionProbability d * ((2 ^ d : ℕ) : ℝ)) := by
+      rw [mul_assoc, mul_assoc 3 (hammingRetentionProbability d),
+        hammingRetentionProbability_mul_wordCount_eq_exp,
+        hammingRetentionProbability_mul_wordCount_eq_exp, mul_left_comm, ← Real.exp_add]
+      push_cast; ring_nf
+    unfold manuscriptVertexCount
+    refine Nat.ceil_le.mpr ?_
+    rw [hrec, Nat.cast_mul, Nat.cast_ofNat]
+    nlinarith [Nat.le_ceil (3 * hammingRetentionProbability d * ((2 ^ d : ℕ) : ℝ)),
+      show 0 ≤ 3 * hammingRetentionProbability d * ((2 ^ d : ℕ) : ℝ) by
+        positivity [hammingRetentionProbability_pos d]]
+  have htend : Tendsto manuscriptVertexCount atTop atTop :=
+    (tendsto_nat_ceil_atTop.comp
+      (hammingRetentionProbability_mul_wordCount_tendsto_atTop.const_mul_atTop
+        (by norm_num : (0 : ℝ) < 3))).congr fun d => by
+      simp [manuscriptVertexCount, mul_assoc]
+  obtain ⟨m, hm⟩ := eventually_atTop.1
+    (eventually_manuscriptVertexCount_power_le_expectedRetainedEdge.and hext)
+  refine eventually_atTop.2 ⟨manuscriptVertexCount m, fun n hn => ?_⟩
+  have hex : ∃ k, n < manuscriptVertexCount (m + k) := by
+    obtain ⟨d, hd⟩ := (htend.eventually_gt_atTop n).and (eventually_ge_atTop m) |>.exists
+    exact ⟨d - m, by rw [Nat.add_sub_of_le hd.2]; exact hd.1⟩
+  have hk : 0 < Nat.find hex := Nat.pos_of_ne_zero fun h => by
+    have := Nat.find_spec hex; rw [h, Nat.add_zero] at this; omega
+  set d := m + (Nat.find hex - 1)
+  have hbelow : manuscriptVertexCount d ≤ n := not_lt.mp (Nat.find_min hex (by omega))
+  have habove : n < manuscriptVertexCount (d + 1) := by
+    rw [show d + 1 = m + Nat.find hex by omega]; exact Nat.find_spec hex
+  have h2 : (n : ℝ) ≤ 2 * manuscriptVertexCount d := by
+    exact_mod_cast (habove.trans_le (hdouble d)).le
+  obtain ⟨hp, he⟩ := hm d (by omega)
+  have hmono : (SimpleGraph.extremalNumber (manuscriptVertexCount d) H : ℝ) ≤
+      SimpleGraph.extremalNumber n H := by
+    exact_mod_cast CompactnessConjecture.extremalNumber_monotone_of_no_isolated H
+      (pairGraphOverFin_forall_exists_adj baseSize depth hbase hdepth) hbelow
+  calc 1 / 2 ^ manuscriptExtremalPower * (n : ℝ) ^ manuscriptExtremalPower
+      ≤ 1 / 2 ^ manuscriptExtremalPower *
+          (2 * (manuscriptVertexCount d : ℝ)) ^ manuscriptExtremalPower := by
+        gcongr; exact manuscriptExtremalPower_pos.le
+    _ = (manuscriptVertexCount d : ℝ) ^ manuscriptExtremalPower := by
+        rw [Real.mul_rpow (by norm_num) (Nat.cast_nonneg _)]
+        field_simp
+    _ ≤ _ := hp.trans (he.trans hmono)
 
 theorem not_erdos_146 : ¬ DegeneracyConjectureStatement := by
   (open CompactnessConjecture in

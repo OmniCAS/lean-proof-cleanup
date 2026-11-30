@@ -115,3 +115,60 @@ Stopped at the user's request, close to where the run was cut off. This is **not
 the block cannot be compressed further, and the ideas were not used up: each of the last steps
 still removed 130–200 lines, and the remaining large pieces (expected retained edge count, the
 bad-layer count, the assembly) were not yet rewritten.
+
+## Continuation (2026-11-30)
+
+Start: Mon Nov 30 10:55:04 CST 2026. Resume point block-degeneracy-9, block 3779 lines.
+
+10. Expected retained edges: the entropy lower bound went through a Hamming-ball lemma and back
+    to the binomial sum; now C(d,r) <= sum directly (150 -> 40 lines). Tag block-degeneracy-10,
+    gate PASS, block 3779 -> 3670. (This was the attempt left in Scratch.lean at the cut-off.)
+11. Existence of a dense H-free retained host: the 520-line nested have (failure-bound def and
+    event def, tendsto of the bound to 2/3, union of three events, padding) is one top-level
+    lemma: each failure probability is eventually below a fixed fraction (filter_upwards on three
+    `Tendsto` facts), then the existing pieces. Deleted manuscriptSamplingFailureBound/Event.
+    Tag block-degeneracy-11, gate PASS, block 3670 -> 3335.
+12. Contract proof: the 420-line body (iso transfers of bipartiteness and 2-degeneracy, power
+    bound, doubling, bracket, transfer) is a 110-line assembly plus one 50-line power lemma.
+    Tag block-degeneracy-12, gate PASS, block 3335 -> 3048.
+13. Edge count <= edge count of the induced host by an injection into the edges of the host mapped
+    to the vertex type (the bijection was only used as an inequality), short proofs of the growth
+    of exp(rd)/(d+1) and of the shared-left four-fold sum. Tag block-degeneracy-13, gate PASS,
+    block 3048 -> 2911.
+14. Hamming ball size: difference sets / flips / an Equiv / fibres (130 lines) -> one
+    `card_nbij'` onto subsets of size <= r plus the fibre count by size (35 lines). Tag
+    block-degeneracy-14, gate PASS, block 2911 -> 2810.
+15. Choice of the base size L: two `eventually` facts and the crude bound
+    log(C(L,2)+1) <= 2 log L <= 2L instead of the sqrt bound (99 -> 40 lines). Tag
+    block-degeneracy-15 = block-degeneracy-final-2, gate PASS, block 2810 -> 2749.
+
+Tried and given up in the continuation: removing the `maxHeartbeats 400000` option on the
+per-coordinate entropy bound (not possible: that line sits in a gap outside the block ranges, as
+does the 3200000 option on the contract). Not attempted: shortening `pairTypeEntropy_bound` (163
+lines, already rewritten by another run), the certified window identity (62 lines), the measure
+lemmas (about 150 lines of short wrappers) — each would save at most 30-60 lines.
+
+Continuation end: Mon Nov 30 11:12 CST 2026 (start 10:54 by the machine clock). Six block gates
+(steps 10-15), all PASS on the first run, 16 scratch checks. Scratch files deleted.
+
+## Final verdict (continuation)
+
+Block 6,907 -> 2,749 lines (2.5x); 170 declarations -> about 156 (87 theorems, 69 definitions:
+many former nested `have`s are now top-level lemmas, but the profile-class, kernel, Hamming-flip,
+sampling-failure and binomial-pmf definitions are gone). File 9,812 -> 5,654 lines.
+
+What remains resists mainly because the mathematics is long, not because the budget ran out.
+The remaining 2,750 lines are the actual research argument, each step now close to its natural
+length: the numerical window with its exact identity (sqrt 3 makes the window positive by a
+closed form; a cruder rational tau leaves a window of about 0.003 that would need certified
+log 3 and log 5 bounds, so it is not shorter), the pair-type entropy inequality (Gibbs with
+tangent lines and a sum-of-squares certificate), the product-weight count of low-entropy child
+arrays and the union bound, the binomial entropy lower bound, the Chebyshev second moment for
+the retained edges, the telescoping H-freeness argument, the pair-graph combinatorics and the
+asymptotic assembly. Shorter routes looked for and rejected: a plain deletion/first-moment
+argument (the 2-degenerate densities give exactly exponent 3/2, so no epsilon); replacing the
+Bernoulli measure by fixed-size sampling or by a mixed moment E[XV] (no fewer lines than the
+150-line Chebyshev proof); dropping the vertex-count event (the edge count is correlated with
+the vertex count, so some second moment is needed). The last steps each saved only 60-140
+lines and the remaining candidates are 30-60-line polishing jobs, which is where the brief says
+to stop.
