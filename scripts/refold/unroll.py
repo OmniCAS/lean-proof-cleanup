@@ -103,13 +103,20 @@ class Decl:
         self.text = "\n".join(lines[self.l0 - 1:self.l1])
         self.children = []        # inlined lemma names, in source order
         self.heartbeats = None
-        # `X in` lines directly above the declaration belong to it but are outside its range
+        # `X in` lines above the declaration belong to it but are outside its range. Blank lines may
+        # separate them from the declaration (and from each other): `omit … in`, a blank line, then
+        # the theorem is still one command. Missing this leaves a dangling `omit … in` behind when
+        # the theorem is inlined, which then swallows the next command (seen: an `end`).
         self.prefix = []
-        i = self.l0 - 2
-        while i >= 0 and re.match(r"(omit|open|set_option|include)\b.* in$", lines[i].strip()) and indent_of(lines[i]) == 0:
-            self.prefix.insert(0, lines[i].strip())
+        i, first = self.l0 - 2, self.l0
+        while i >= 0:
+            if re.match(r"(omit|open|set_option|include)\b.* in$", lines[i].strip()) and indent_of(lines[i]) == 0:
+                self.prefix.insert(0, lines[i].strip())
+                first = i + 1
+            elif lines[i].strip():
+                break
             i -= 1
-        self.l0x = self.l0 - len(self.prefix)
+        self.l0x = first
         self.wrap_opens = []      # namespaces/opens to re-open around the inlined block
 
 
@@ -477,6 +484,9 @@ def main():
             break
         if not errs or rounds >= a.max_rounds:
             print(out[-3000:])
+            if a.report:
+                json.dump({"file": a.file, "failed": True, "rounds": rounds, "errors": errs[:60], "log": log,
+                           "inlined_into": dict(u.parent)}, open(a.report, "w"), indent=1, ensure_ascii=False)
             sys.exit("build failed without attributable errors" if not errs else "too many rounds")
         acted = set()
         seen_top = set()
@@ -503,17 +513,20 @@ def main():
             if "maximum number of heartbeats" in msg or "deterministic) timeout" in msg:
                 d = u.decls[t]
                 if (t, "hb") not in acted:
-                    acted.add((t, "hb"))
                     if (d.heartbeats or 0) >= a.max_heartbeats:
                         # the enlarged declaration does not fit any reasonable budget: undo its
-                        # largest inlined lemma instead of raising the limit again
+                        # largest inlined lemma instead of raising the limit again. With nothing
+                        # left to undo there is no action (counting one here made the loop spin
+                        # without progress until the round limit).
                         kids = [c for c in d.children if c in u.parent]
                         if kids:
+                            acted.add((t, "hb"))
                             big = max(kids, key=lambda c: u.decls[c].l1 - u.decls[c].l0)
                             u.revert(big, "user exceeds the heartbeat cap")
                             log.append({"round": rounds, "decl": big, "action": "revert", "in": t,
                                         "error": "heartbeat cap %d reached" % a.max_heartbeats})
                         continue
+                    acted.add((t, "hb"))
                     d.heartbeats = 400000 if d.heartbeats is None else d.heartbeats * 2
                     log.append({"round": rounds, "decl": t, "action": "heartbeats", "value": d.heartbeats})
                 continue
@@ -532,6 +545,11 @@ def main():
                                 "source_line": text.split("\n")[line - 1].strip()[:160]})
         if not acted:
             print(out[-3000:])
+            for line, msg in errs[:20]:
+                print("unattributed: line %d: %s" % (line, msg[:200]))
+            if a.report:
+                json.dump({"file": a.file, "failed": True, "rounds": rounds, "errors": errs[:60], "log": log,
+                           "inlined_into": dict(u.parent)}, open(a.report, "w"), indent=1, ensure_ascii=False)
             sys.exit("errors could not be attributed to an inline")
     # Reverts are attributed by error position and can hit a neighbour of the real culprit:
     # try each reverted candidate once more, on its own, and keep it if the file still builds.
