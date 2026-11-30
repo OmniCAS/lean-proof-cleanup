@@ -8,14 +8,20 @@ T's signature mentions are copied in front of its binders, so the local statemen
 as the original. Inlining is nested: if T's own single-use lemmas were inlined into T, they move
 with it.
 
-Not every inline survives elaboration (heartbeat budget of the enlarged declaration, universe
-levels, name resolution). The script therefore loops: build, attribute each error to the
-innermost inlined lemma covering the error line, undo that inline (or raise the heartbeat limit
-of the enclosing declaration when the error is a timeout), rebuild, until the file compiles.
+The heartbeat limit counts a whole declaration, so a declaration that absorbs lemmas is given
+the sum of the limits its parts had (`set_option maxHeartbeats N in` in front of it).
+
+Not every inline survives elaboration (universe levels, name resolution, tactics that behave
+differently in the larger context). The script therefore loops: build, attribute each error to
+the innermost inlined lemma covering the error line, undo that inline, rebuild, until the file
+compiles. On a timeout the limit of the enclosing declaration is doubled, up to --max-factor
+times the summed limit; beyond that its heaviest inlined lemma is moved back out.
 
 Usage:
   python3 -I unroll.py FILE.lean DEPGRAPH.jsonl --headlines NAME[,NAME...] --build "CMD" \
-      [--max-rounds 30] [--report OUT.json] [--skip NAME,...] [--dry-run]
+      [--max-rounds 30] [--report OUT.json] [--skip NAME,...] [--seed EARLIER_REPORT.json]
+      [--max-factor 8] [--retry] [--dry-run]
+A run that stops at the round limit writes its report too; --seed continues from it.
 FILE.lean is rewritten in place (keep it under version control). CMD must build the file and
 print Lean diagnostics as `...FILE.lean:LINE:COL: error: ...` on stdout or stderr.
 """
@@ -102,7 +108,8 @@ class Decl:
         self.uses, self.type_uses = row["uses"], row["typeUses"]
         self.text = "\n".join(lines[self.l0 - 1:self.l1])
         self.children = []        # inlined lemma names, in source order
-        self.heartbeats = None
+        self.heartbeats = None    # limit to write in front of the declaration (None: leave as is)
+        self.hb_factor = 1        # doubled when the summed budget of the parts is not enough
         # `X in` lines above the declaration belong to it but are outside its range. Blank lines may
         # separate them from the declaration (and from each other): `omit … in`, a blank line, then
         # the theorem is still one command. Missing this leaves a dangling `omit … in` behind when
@@ -344,7 +351,7 @@ class Unroller:
     def expanded(self, d):
         """Text of d with its children inlined at the start of its proof."""
         root = d.name not in self.parent
-        hb = root and d.heartbeats is not None and not any("maxHeartbeats" in q for q in d.prefix)
+        hb = root and d.heartbeats is not None and d.heartbeats != self.own_budget(d, None)
         if not d.children:
             return d.text if not hb else "set_option maxHeartbeats %d in\n%s" % (d.heartbeats, d.text)
         text = d.text
@@ -421,18 +428,43 @@ class Unroller:
             name = self.parent[name]
         return name
 
+    DEFAULT_HEARTBEATS = 200000
+
+    @staticmethod
+    def own_budget(d, default=DEFAULT_HEARTBEATS):
+        """The limit a declaration states for itself (`set_option maxHeartbeats N in`), else `default`."""
+        for q in d.prefix:
+            m = re.match(r"set_option maxHeartbeats (\d+) in$", q)
+            if m:
+                return int(m.group(1))
+        return default
+
+    def subtree_budget(self, name):
+        """Sum of the limits of a declaration and of everything inlined into it (0: unlimited)."""
+        total, todo = 0, [name]
+        while todo:
+            d = self.decls[todo.pop()]
+            b = self.own_budget(d)
+            if b == 0:
+                return 0
+            total += b
+            todo.extend(d.children)
+        return total
+
     def carry_heartbeats(self):
-        """`set_option maxHeartbeats N in` on an inlined lemma is applied to the declaration it ends up in."""
-        for name in self.parent:
-            for pl in self.decls[name].prefix:
-                m = re.match(r"set_option maxHeartbeats (\d+) in$", pl)
-                if m:
-                    r = self.decls[self.root_of(name)]
-                    n = int(m.group(1))
-                    own = next((int(x.group(1)) for x in (re.match(r"set_option maxHeartbeats (\d+) in$", q) for q in r.prefix) if x), 0)
-                    want = 0 if (n == 0 or (own == 0 and any("maxHeartbeats" in q for q in r.prefix))) else max(n, own, r.heartbeats or 0)
-                    if not any("maxHeartbeats" in q for q in r.prefix):
-                        r.heartbeats = want if want else 0
+        """The heartbeat limit counts a whole declaration, so a declaration that absorbs lemmas gets
+        what its parts were allowed before: the sum of their limits (200000 where none is stated),
+        times a factor that the build loop doubles on a timeout. Raising the limit one doubling per
+        build instead (the earlier behaviour) spent half of all rounds of a long file on that."""
+        for name in self.order:
+            if name in self.parent:
+                continue
+            d = self.decls[name]
+            if not d.children and d.hb_factor == 1:
+                d.heartbeats = None
+                continue
+            total = self.subtree_budget(name)
+            d.heartbeats = 0 if total == 0 else total * d.hb_factor
 
     def revert(self, name, why):
         self.reasons[name] = "reverted: " + why
@@ -462,14 +494,26 @@ def main():
     ap.add_argument("--max-rounds", type=int, default=30); ap.add_argument("--report")
     ap.add_argument("--skip", default=""); ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--retry", action="store_true", help="re-try each reverted inline on its own at the end")
-    ap.add_argument("--max-heartbeats", type=int, default=6400000,
-                    help="never raise a declaration's maxHeartbeats beyond this; undo inlines instead")
+    ap.add_argument("--max-factor", type=int, default=8,
+                    help="a declaration may get at most this many times the summed heartbeat limit of "
+                         "its parts; beyond that inlines are undone instead")
+    ap.add_argument("--seed", default="",
+                    help="report of an earlier run on the same file and graph: start with its undone "
+                         "inlines already undone (except those undone only for the heartbeat limit)")
     a = ap.parse_args()
     u = Unroller(a.file, a.graph, a.headlines.split(","), [s for s in a.skip.split(",") if s])
     theorems = [d for d in u.decls.values() if d.kind == "theorem"]
     initial = len(u.parent)
     print("theorems %d, inline candidates %d" % (len(theorems), initial), flush=True)
     rounds, log = 0, []
+    if a.seed:
+        for e in json.load(open(a.seed)).get("log", []):
+            n = e.get("decl")
+            if e.get("action") == "revert" and "heartbeat" not in e.get("error", "") and n in u.parent:
+                u.revert(n, "undone in an earlier run: " + e.get("error", "")[:60])
+                log.append({"round": 0, "decl": n, "action": "revert", "in": e.get("in"),
+                            "error": "seed: " + e.get("error", "")[:300]})
+        print("seeded: %d inlines undone from %s" % (len(log), os.path.basename(a.seed)), flush=True)
     while True:
         u.carry_heartbeats()
         text, owner, top = u.render()
@@ -489,7 +533,8 @@ def main():
                            "inlined_into": dict(u.parent)}, open(a.report, "w"), indent=1, ensure_ascii=False)
             sys.exit("build failed without attributable errors" if not errs else "too many rounds")
         acted = set()
-        seen_top = set()
+        seen = set()
+        tainted = set()      # declarations that had an inline undone inside them in this round
         for line, msg in errs:
             t = top[line - 1] if line - 1 < len(top) else None
             o = owner[line - 1] if line - 1 < len(owner) else None
@@ -507,28 +552,36 @@ def main():
                             u.revert(v, "mentioned in the source of another declaration"); acted.add((v, "rv"))
                             log.append({"round": rounds, "decl": v, "action": "revert", "in": t, "error": msg[:200]})
                     continue
-            if t in seen_top:
-                continue                     # later errors in the same declaration are often consequences
-            seen_top.add(t)
-            if "maximum number of heartbeats" in msg or "deterministic) timeout" in msg:
+            timeout = "maximum number of heartbeats" in msg or "deterministic) timeout" in msg
+            # One action per declaration for errors in its own text (later ones are often
+            # consequences) and for timeouts (the limit counts the whole declaration); errors inside
+            # different inlined lemmas are independent of each other and are all handled at once.
+            key = (t, "hb") if timeout else (t, o)
+            if key in seen:
+                continue
+            seen.add(key)
+            if not timeout and (o if o is not None else t) in tainted:
+                continue                     # probably a consequence of the error handled inside it
+            if timeout:
                 d = u.decls[t]
-                if (t, "hb") not in acted:
-                    if (d.heartbeats or 0) >= a.max_heartbeats:
-                        # the enlarged declaration does not fit any reasonable budget: undo its
-                        # largest inlined lemma instead of raising the limit again. With nothing
-                        # left to undo there is no action (counting one here made the loop spin
-                        # without progress until the round limit).
-                        kids = [c for c in d.children if c in u.parent]
-                        if kids:
-                            acted.add((t, "hb"))
-                            big = max(kids, key=lambda c: u.decls[c].l1 - u.decls[c].l0)
-                            u.revert(big, "user exceeds the heartbeat cap")
-                            log.append({"round": rounds, "decl": big, "action": "revert", "in": t,
-                                        "error": "heartbeat cap %d reached" % a.max_heartbeats})
-                        continue
-                    acted.add((t, "hb"))
-                    d.heartbeats = 400000 if d.heartbeats is None else d.heartbeats * 2
-                    log.append({"round": rounds, "decl": t, "action": "heartbeats", "value": d.heartbeats})
+                if d.hb_factor >= a.max_factor:
+                    # the enlarged declaration does not fit a multiple of what its parts were
+                    # allowed: move its heaviest inlined lemma (with everything inlined into that
+                    # one) back out. With nothing left to undo there is no action (counting one
+                    # here made the loop spin without progress until the round limit).
+                    kids = [c for c in d.children if c in u.parent]
+                    if kids:
+                        acted.add((t, "hb"))
+                        big = max(kids, key=lambda c: (u.subtree_budget(c) or float("inf"),
+                                                       u.decls[c].l1 - u.decls[c].l0))
+                        u.revert(big, "user exceeds the heartbeat cap")
+                        log.append({"round": rounds, "decl": big, "action": "revert", "in": t,
+                                    "error": "heartbeat cap reached (%d times the summed limit)" % a.max_factor})
+                    continue
+                acted.add((t, "hb"))
+                d.hb_factor *= 2
+                log.append({"round": rounds, "decl": t, "action": "heartbeats", "factor": d.hb_factor,
+                            "value": (u.subtree_budget(t) or 0) * d.hb_factor})
                 continue
             if o is None:
                 # error in the user's own text: undo the children mentioned on that line, else all
@@ -540,6 +593,7 @@ def main():
                 victims = [o]
             for v in victims:
                 if v in u.parent and (v, "rv") not in acted:
+                    tainted.update(chain(u, v))
                     u.revert(v, msg[:80]); acted.add((v, "rv"))
                     log.append({"round": rounds, "decl": v, "action": "revert", "in": t, "error": msg[:400],
                                 "source_line": text.split("\n")[line - 1].strip()[:160]})

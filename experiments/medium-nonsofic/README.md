@@ -1,8 +1,8 @@
 # medium-nonsofic：3.4 万行的单文件证明
 
-**Summary (English).** Experiment on `NonSoficGroup.lean` from `openai/ten-proofs` (model-generated, Apache-2.0, 32,084 code lines, 1,073 theorems, one headline theorem: a finitely presented non-sofic group exists). In progress: the baseline is gated on the build server with the native toolchain; the unroll stage is running. Baseline findings: no declaration outside the headline closure, 74% of theorems used exactly once, 14 groups of theorems with identical statements. The text is in Chinese.
+**Summary (English).** Experiment on `NonSoficGroup.lean` from `openai/ten-proofs` (model-generated, Apache-2.0, 32,084 code lines, 1,073 theorems, one headline theorem: a finitely presented non-sofic group exists). In progress: the baseline is gated on the build server with the native toolchain; the unroll stage failed twice for reasons in the tool (both fixed) and a third run is under way. Baseline findings: no declaration outside the headline closure, 74% of theorems used exactly once, 14 groups of theorems with identical statements. The text is in Chinese.
 
-状态：**进行中**（2026-11-26）。阶段 0 已过闸门；阶段 2 在跑；其余未做。
+状态：**进行中**（2026-11-30）。阶段 0 已过闸门；阶段 2（展开）两次失败，原因都在工具里、已修，第三次在跑；其余未做。
 
 ## 对象
 
@@ -37,6 +37,18 @@
 
 与两个小对象相比，这个文件有少量重复陈述，仍然没有死代码。
 
+## 阶段 2：展开（进行中，还没有过闸门的结果）
+
+733 条定理是内联候选（只被一条定理使用，且不出现在使用者的陈述里）。基线构建约 2 分钟，但展开后循环里的一轮要 7–25 分钟（合并后的大声明只用一个线程，超时的声明要把预算烧完才报错），所以“构建、按错误撤回、再构建”的每一轮都贵；循环本身的缺陷在两个小对象上看不出来，在这里才暴露。
+
+| 次 | 结果 | 原因 | 修改 |
+|---|---|---|---|
+| 1 | 失败：到轮次上限，文件不能编译 | 文件里 8 处 `omit … in` 与它修饰的定理之间隔一个空行，脚本只认紧挨着的前缀行；定理被内联后前缀悬空，吃掉了后面的 `end`。另外，心跳到顶且没有内联可撤时仍算作“做了动作”，循环空转到上限 | 前缀行的收集跳过空行；没有动作就停并写出失败报告 |
+| 2 | 失败：45 轮上限，内联 658 条，剩 17 处错误 | 心跳上限按整个声明计，脚本却是超时后一轮翻一倍：44 轮里 21 轮只做了这件事。最大的声明吸收了约 310 条引理，各部分预算之和是 6,200 万，硬上限是 640 万，到顶后一轮只撤一条内联。每个顶层声明每轮只处理第一处错误 | 吸收了引理的声明一开始就拿各部分上限之和；不同内联引理里的错误同一轮各自处理；可以从上一次的报告接着跑 |
+| 3 | 进行中：第 1 轮 667 条内联、19 处错误，第 2 轮 660 条、5 处错误 | | |
+
+第 3 次每轮约 25 分钟（第 2 次是 7–11 分钟）：最大的声明现在真的在编译那三百多条引理，而一个声明只用一个线程。
+
 ## 之后的阶段
 
-未做的不报数字。展开的结果出来后更新本页。
+未做的不报数字。展开过闸门后更新本页。
