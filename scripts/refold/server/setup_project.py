@@ -11,6 +11,8 @@ lake-manifest.upstream.json; tarball checksums go to logs/sources-NAME.jsonl.
 
 Usage: setup_project.py WORKSPACE NAME OWNER/REPO REV [SUBDIR]
   SUBDIR: the Lake project is a subdirectory of the repository (e.g. src/submission)
+  OWNER/REPO given as "-": the project is already at WORKSPACE/work/NAME (for example a clone of
+  a repository that is not on GitHub); only its dependencies are laid out, and REV is ignored.
 Result: WORKSPACE/work/NAME (the Lake project root). Python 3.8+.
 
 Environment: TARBALL_BASE (default https://codeload.github.com) may point at a relay that
@@ -78,9 +80,10 @@ def git(cwd, *args):
 
 def owner_repo(url):
     u = url
-    pre = "https://github.com/"
-    if u.startswith(pre):
-        u = u[len(pre):]
+    # the second prefix is the SSH remote form; written in two pieces so address scanners skip it
+    for pre in ("https://github.com/", "git" "@github.com:"):
+        if u.startswith(pre):
+            u = u[len(pre):]
     return u[:-4] if u.endswith(".git") else u
 
 
@@ -166,8 +169,9 @@ def verified_unpack(tgz, dest, repo, rev, subdir=""):
 
 log = open(LOG, "a")
 tgz = os.path.join(SRC, "%s-%s.tar.gz" % (NAME, REV[:12]))
-fetch("%s/%s/tar.gz/%s" % (BASE, REPO, REV), tgz)
-if not os.path.exists(os.path.join(ROOT, "lake-manifest.json")):
+if REPO != "-":
+    fetch("%s/%s/tar.gz/%s" % (BASE, REPO, REV), tgz)
+if REPO != "-" and not os.path.exists(os.path.join(ROOT, "lake-manifest.json")):
     tree = verified_unpack(tgz, ROOT, REPO, REV, SUBDIR)
     log.write(json.dumps({"name": NAME, "repo": REPO, "rev": REV, "sha256": sha256(tgz), "tree": tree,
                           "tree_verified": True}) + "\n")

@@ -1,6 +1,6 @@
 # 实验环境与工作流
 
-**Summary (English).** How the experiments under [`../experiments/`](../experiments/README.md) are run: two machines (a 12-core, 16 GB laptop and a shared 64-core, 503 GB build server), toolchains and sources fetched as verified archives, builds without network access on a pinned block of cores, a four-part gate (frozen statement files, statement fingerprint against the challenge module, axioms, full build), and the scripts that implement each stage. It also records what went wrong while setting up, since most of the setup time went there. The text is in Chinese.
+**Summary (English).** How the experiments under [`../experiments/`](../experiments/README.md) are run: a 12-core, 16 GB laptop used for editing and orchestration and a shared 64-core, 503 GB build server that does all compiling since 2026-11-30 (section 8: how the work was moved, one shared package set per toolchain and Mathlib revision), toolchains and sources fetched as verified archives, builds without network access on a pinned block of cores, a four-part gate (frozen statement files, statement fingerprint against the challenge module, axioms, full build), and the scripts that implement each stage. It also records what went wrong while setting up, since most of the setup time went there. The text is in Chinese.
 
 ## 1. 判断
 
@@ -15,11 +15,11 @@
 |---|---|---|
 | 处理器 | Apple arm64，12 核 | 2 × AMD EPYC 7502，64 核 128 线程 |
 | 内存 | 16 GB | 503 GB |
-| 用途 | 编辑、分析、小对象的构建与闸门 | 大对象的构建、整库依赖图、耗时的批量试探 |
+| 用途 | 编辑、分析、编排。2026-11-30 起不在上面编译（此前小对象的构建与闸门在这里跑；见第 8 节） | 全部构建、闸门、依赖图、批量试探，以及改写运行的每一次编译 |
 | 约束 | 12 个 Lean 进程并行时空闲内存降到 23–32% | 共用机器：先看负载，固定一个 NUMA 节点的 32 个物理核，`nice -n 10`，不用管理员权限，只写自己的目录 |
 | 隔离 | `sandbox-exec -p '(version 1)(allow default)(deny network*)'` | `unshare -r -n`（无网络的用户命名空间） |
 
-服务器上所有东西放在一个工作目录下：`toolchains/`、`dl/`、`src/`（源码包）、`work/<项目>/`、`mathlib-cache/`、`logs/`、`results/`、`tools/`。
+服务器上所有东西放在一个工作目录下：`toolchains/`、`dl/`、`src/`（源码包）、`packages/<工具链>-mathlib-<提交前十位>/`（依赖包与它们的构建产物，每个组合只有一份）、`repos/`（工作副本的裸仓库）、`work/<项目>/`、`mathlib-cache/`、`logs/`、`results/`、`records/`、`tools/`。
 
 ## 3. 取工具链、源码与 Mathlib
 
@@ -28,8 +28,9 @@
 | 步骤 | 脚本 | 做法 | 校验 |
 |---|---|---|---|
 | Lean 工具链 | `fetch_toolchain.sh` | 从镜像或中转站取官方的 `lean-<版本>-linux.tar.zst`，解到工作目录；不经 elan，按路径调用 `bin/lake` | 与 `api.github.com/repos/leanprover/lean4/releases/tags/v<版本>` 给出的该资产的 SHA-256 相等才解包 |
-| 项目与依赖的源码 | `setup_project.py` | 取项目在指定提交的源码包；读它的 `lake-manifest.json`，把每个 git 依赖在 manifest 提交处的源码包解到 `.lake/packages/<名字>`，提交成本地快照，manifest 的 `rev` 改指快照；Lake 此后不联网 | 每棵解出的树的 git tree 哈希与 GitHub API 报告的该提交的 tree 相等；不等时逐文件比对，只接受“源码包里没有子模块指针”这一种差异 |
+| 项目与依赖的源码 | `setup_project.py` | 取项目在指定提交的源码包（项目已在工作目录里时仓库参数写 `-`，只铺依赖）；读它的 `lake-manifest.json`，把每个 git 依赖在 manifest 提交处的源码包解到 `.lake/packages/<名字>`，提交成本地快照，manifest 的 `rev` 改指快照；Lake 此后不联网 | 每棵解出的树的 git tree 哈希与 GitHub API 报告的该提交的 tree 相等；不等时逐文件比对，只接受“源码包里没有子模块指针”这一种差异 |
 | Mathlib 的 olean | `cache_get.sh` | 用 Mathlib 自己的缓存工具 | 工具按文件内容算哈希再取对应的包 |
+| 依赖包共用 | `share_packages.sh` | 把一个工程的 `.lake/packages` 挪到 `packages/<工具链>-mathlib-<提交前十位>/packages`，原处留符号链接；同一组合的其他工作副本都链到它 | 挪完后在无网络下运行 `lake build --no-build Mathlib`，必须报告“已是最新” |
 
 三处实际遇到的问题：
 
@@ -95,3 +96,44 @@ G2 是 `lake comparator` 在“陈述相等”这一项上的替代，不做独�
 | `AxiomMath/Mordell` @ `82a30cb7` 加上它导入的 `AxiomMath/Stacks` 模块（Lean v4.35.0） | 21,637 | 3 小时 17 分钟 | 88.5 + 7.8 核·时 | 1,284 秒 | 32 以上（同机还有我们别的任务） | 约 78 GB（单进程最大 18.3 GB） | 84 GB |
 
 同一批对象在笔记本上的限时探测（没有建完）见 [`../experiments/README.md`](../experiments/README.md) 的候选一节。
+
+## 8. 构建全部搬到服务器（2026-11-30）
+
+起因：笔记本磁盘 228 GiB 只剩约 5 GiB，内存吃紧。此后笔记本只编辑文件和发命令，所有编译（构建、闸门、探测、改写运行里的每一次检查）都在构建服务器上做，方式与大对象的分块往返相同（第 6 节）。
+
+### 搬了什么，怎么搬
+
+| 内容 | 方式 | 大小 |
+|---|---|---|
+| 七份本地工作副本的全部历史与阶段标签（主副本、四个块副本、两个早期代理副本） | 合并进一个裸仓库后打成一个 Git bundle 传过去；标签重名的三处按副本名加前缀；逐个提交核对无缺 | 405 KB（7 个分支、53 个标签） |
+| 记录文件（闸门日志、度量、依赖图、块文件、提示词、运行日志、脚本） | `rsync`，排除全部 `.lake` 与上游源码树 | 600 个文件，21 MB |
+| 依赖包与构建产物（本地约 15 GiB 的两套包、约 4 GiB 的工程构建产物） | 不传。服务器上已有的直接用，缺的在服务器上取一次 | 0 |
+| 上游仓库 | 不传，在服务器上按提交取源码包（第 3 节） | — |
+
+另有一台共用的服务器（32 线程、125 GB 内存，同时是其余机器的登录入口，平时负载 10 以上）只存放小文件：同一个 bundle 与记录文件的副本，不装工具链，不放 Mathlib。两台服务器之间不能直接互连，所以把编译放在已经有工具链和三份 Mathlib 构建的那一台，另一台只做存档，这样没有任何东西需要取第二遍。
+
+### 每个组合一份依赖包
+
+| 包集（工具链 – Mathlib 提交） | 大小 | 来源 | 用它的工作副本 |
+|---|---|---|---|
+| v4.32.0 – `81a5d257c8` | 6.9 GB | 已有 | `openai/ten-proofs` 的上游工程（中等规模实验） |
+| v4.33.1 – `0df444a360` | 7.0 GB | 这次取：9 个源码包 27 秒，8,690 个缓存文件约 80 秒 | 两个单文件对象（`small-ramsey`、`small-compactness` 与按块改写）的工作副本 |
+| v4.34.0-rc2 – `85e3a25e00` | 7.1 GB | 已有 | 大仓库的主副本与三个块副本 |
+| v4.35.0 – `56a005855e` | 94 GB（含一个大依赖库自己的构建产物） | 已有 | 特大工程的闭包统计 |
+
+挪动是同一文件系统内的改名，不触发重建：挪完后 `lake build --no-build Mathlib` 在三套上都报告已是最新。正在被构建使用的那一套等运行结束再挪。
+
+### 环境是结果的一部分
+
+为了不取新的 Mathlib，先试了服务器上已有的、上游仓库自己钉的环境（Lean v4.32.0）。同一个提交：
+
+| 对象 | 上游钉的环境（v4.32.0） | 记录结果时的环境（v4.33.1） |
+|---|---|---|
+| [`small-ramsey`](../experiments/small-ramsey/README.md) 的结果 | 闸门通过，构建 35 秒 | 闸门通过，构建 34 秒 |
+| [`block-contracts`](../experiments/block-contracts/README.md) 的最终文件（1.7 万行文件按块改写后） | 构建失败，15 处错误：用到较新 Mathlib 才有的名字（如 `Set.mem_ofPred`），另有几处在旧环境下超出心跳预算 | 闸门通过，构建 76 秒（模块 69 秒） |
+
+上游的原文件在两个环境下都能编译；改写后的证明是对着较新的 Mathlib 写的，往回不兼容。所以结果的环境要和结果一起记录，换机器时取同一套，不能拿手边的版本代替。服务器上重算的度量与本地记录逐项相同（5,649 行、4,866 代码行、165 条定理、128 个定义、不可达 0、最长证明 159 行）。
+
+### 清理
+
+笔记本上删掉了全部工程构建产物（探测工程 3.7 GiB、各工作副本约 0.5 GiB），源码与 Git 历史保留；空闲空间从 4.9 GiB 到 8.9 GiB。两套共用的包集还被别的项目链接着，没有动。

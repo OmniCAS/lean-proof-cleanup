@@ -106,7 +106,8 @@ def main():
     res["build_seconds_module"] = (float(m.group(1)) / (1000 if m.group(2) == "ms" else 1)) if m else None
     res["build_wall_seconds"] = round(wall, 1)
     res["build_cpu_seconds"] = round(cpu, 1)
-    res["build_peak_rss_mb"] = round(rss / 1e6, 0)
+    # ru_maxrss is in bytes on macOS and in kilobytes on Linux
+    res["build_peak_rss_mb"] = round(rss / (1e6 if sys.platform == "darwin" else 1e3), 0)
     res["warnings"] = len(re.findall(r"^warning: " + re.escape(solution), out, re.M))
     res["sorry_warnings"] = len(re.findall(r"^warning: " + re.escape(solution) + r"\.lean:\S* declaration uses `?sorry", out, re.M))
     res["G4"] = rc == 0 and res["sorry_warnings"] == 0

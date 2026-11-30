@@ -19,7 +19,7 @@
 | `block_gate.py` | 3–5 | Gate for rewriting one block behind its contract: the subject's gate, the contract theorem's statement fingerprint against the base, and locality of the change (every changed line inside the block), so that blocks rewritten separately can be merged |
 | `slice/slice.sh`, `slice/slice_server.sh`, `slice/slice.conf.example` | 3–5 | Block workflow for a project that is built on a remote server: one server working copy per block (the dependencies' build products shared), files edited locally, builds, scratch checks and the block gate run remotely through one command |
 | `candidate_graph.py`, `reference_counts.py` | choosing subjects | Import-graph closure and name-reference estimates from source, without building |
-| `server/` | infra | Fetch and verify toolchains and sources, fetch Mathlib oleans, timed builds with memory sampling |
+| `server/` | infra | Fetch and verify toolchains and sources, fetch Mathlib oleans, share one package set per toolchain and Mathlib revision between working copies, timed builds with memory sampling |
 
 Configuration is by environment variables (`REFOLD_REPO`, `REFOLD_OUT`, `REFOLD_ISOLATE`, `REFOLD_SUBJECTS`); see the docstring of `gate.py`. A working copy needs `refold-subjects.json`, for example:
 
