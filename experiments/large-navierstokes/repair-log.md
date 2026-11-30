@@ -95,3 +95,64 @@ the block by `--free-dead-users`; against the 3,067 lines of live block, 1.39x).
 user's request, close to where the run was cut off. This is **not** a finding that the block
 cannot be compressed further: every step still removed 100–430 lines and the run had not reached
 a "only polishing left" judgement.
+
+## Continuation (2026-11-30)
+
+Start: Mon Nov 30 10:54 CST 2026. Resume state confirmed: 2,199 lines, clean build (1 build).
+
+6. `TrueConeLoop.family_pointwise_properties`: the two nested generalized helpers
+   (`constructed_trueCone`, `seed_cone`) and four one-use lemmas about the speed cutoff were
+   replaced by one straight proof at the point x (variance root bounded by sqrt(3/aMin) via
+   `Real.abs_le_sqrt`). 101 → ~45 lines. Gate PASS, tag block-repair-6 (2,143 lines).
+7. `realized_shears_uniform_bound`: the exact-factor route (an `axialErrorFactor` made continuous
+   at inverse frequency 0 through `meanExp`, its continuity proof, the factor identities and two
+   error-factor definitions) replaced by direct bounds for n ≥ N₁: four
+   compact-periodic sup bounds (slow radial derivatives, primitive, axial loop) and
+   `Real.abs_exp_sub_one_le` for |exp(-A/n) - 1| ≤ 2|A|/n once |A|/n ≤ 1. The statement gains
+   the threshold N₁ (only the contract uses it). Build passes; gate running.
+   Gate PASS (2,109 lines). Committed `1e0afe4` with the tag block-repair-final-2 (the final
+   state; no separate block-repair-7 tag, since a tag can only ride on a commit with a change).
+
+### Considered and not done in the continuation
+
+- Repair-history jet chain (`physical_mixed_edits_bound`, `normalized_edits_eta_bound`,
+  `density_perturbation_jet_bound` and its three `deriv_*_bound` helpers, `compact_eta_jet_bound`,
+  `repairHistory_scalar_jets`, `repairHistory_jets`, `finiteJet_smul`, `mixed_jet_bound`,
+  `jetEval`, about 330 lines). Alternatives examined: (a) a parametric-smoothness argument
+  Φ(s, η, w) with Φ(·,·,0) = 0 and compactness/mean-value bounds in w — needs differentiation
+  under the integral in a vector parameter plus second-derivative bounds, not shorter in Lean;
+  (b) reusing the `JetBounds.FiniteJetBound.mul/add` library lemmas — they require an open
+  parameter set, while the coefficient jets are only bounded on the compact J, so every
+  statement up to the solver would have to move to a thickening; (c) specializing to order 1 —
+  the generic-order proofs are already as short as order-1 ones. Not attempted further.
+- Inlining `profile_data_bound`, `field_C1_bound`, `cone_tolerance` into the contract: saves
+  only their statements (~50 lines) at the risk of slow elaboration in one long proof;
+  judged line-level polishing.
+
+### Continuation summary
+
+- Start 10:54, end 11:17 CST 2026-11-30 (server clock as printed by `date`); 9 builds
+  (including 4 failing iterations), 0 scratch checks, 2 gates (both PASS).
+- Lines: 2,199 → 2,109 (block-repair-6: 2,143; block-repair-final-2: 2,109).
+  Overall 3,501 → 2,109 (1.66x); live block 3,067 → 2,109 (1.45x).
+- Declarations: base 130 (95 theorems, 35 definitions, incl. the 7 dead) → 112
+  (81 theorems, 31 definitions; 6 new theorems: `isOpen_stockCone`, `cone_tolerance`,
+  `profile_data_bound`, `repaired_axisHistory_identity`, `density_change_algebra`,
+  `density_rate`).
+
+## Final verdict (continuation)
+
+The last two steps removed 56 and 34 lines, down from 100–430 per step before; what is left is
+dominated by explicit quantitative estimates that the fixed statement genuinely needs:
+O(1/N) control of the modulated densities and fields (periodic-family argument), the moment
+solver's first jets, the repair-history jets (value and η-derivative, because the stocks contain
+η-derivatives of the histories), the exact shear formulas of the modulation, and the
+construction of the true-cone loop. For the largest remaining piece (the repair-history jet
+chain) the shorter routes I looked for (parametric smoothness plus compactness, library jet
+algebra on open sets, order specialization) each need either a heavier analytic framework or a
+refactor of every statement onto open thickenings, and none is shorter on paper. So the
+remainder resists mainly because the mathematics is long in this formulation (explicit jet
+bounds along an inverse-function construction), not because the budget ran out; further gains
+would be line-level (tens of lines), or would need a different global formulation of the
+smallness of the repair (e.g. everything stated on an open thickening of J), which is a
+multi-hour refactor with uncertain payoff.
