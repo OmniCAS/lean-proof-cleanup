@@ -1,7 +1,9 @@
 """Unroll stage: inline single-use theorems into their only user as local `have` blocks.
 
 A theorem T is a candidate when, in the declaration graph read from the built environment,
-exactly one declaration U uses it, U is a theorem, and T does not occur in U's statement.
+exactly one declaration U uses it, U is a theorem, T does not occur in U's statement, and U uses
+T at one universe instantiation only (--levels; a local `have` cannot be universe polymorphic,
+and the failure is not an error at the `have` but a unification elsewhere that never finishes).
 `theorem T binders : type := body` becomes `have T binders : type := body`, placed at the start
 of U's proof (U's proof is turned into a tactic block if it was a term). Section `variable`s that
 T's signature mentions are copied in front of its binders, so the local statement is as general
@@ -17,10 +19,15 @@ the innermost inlined lemma covering the error line, undo that inline, rebuild, 
 compiles. On a timeout the limit of the enclosing declaration is doubled, up to --max-factor
 times the summed limit; beyond that its heaviest inlined lemma is moved back out.
 
+With --clear-context the proof of every inlined lemma starts with `clear * - <its binders>`: it
+then runs in the context it was written for, not in the user's (the user's hypotheses and the
+lemmas inlined before it), which tactics that read the whole context would otherwise see. A term
+proof becomes `by clear …; exact term` for this.
+
 Usage:
   python3 -I unroll.py FILE.lean DEPGRAPH.jsonl --headlines NAME[,NAME...] --build "CMD" \
-      [--max-rounds 30] [--report OUT.json] [--skip NAME,...] [--seed EARLIER_REPORT.json]
-      [--max-factor 8] [--retry] [--dry-run]
+      [--levels LEVELS.jsonl] [--clear-context] [--max-rounds 30] [--report OUT.json]
+      [--skip NAME,...] [--seed EARLIER_REPORT.json] [--max-factor 8] [--retry] [--dry-run]
 A run that stops at the round limit writes its report too; --seed continues from it.
 FILE.lean is rewritten in place (keep it under version control). CMD must build the file and
 print Lean diagnostics as `...FILE.lean:LINE:COL: error: ...` on stdout or stderr.
@@ -128,8 +135,16 @@ class Decl:
 
 
 class Unroller:
-    def __init__(self, path, graph_path, headlines, skip):
+    def __init__(self, path, graph_path, headlines, skip, clear_context=False, levels_path=""):
         self.path = path
+        self.clear_context = clear_context
+        # user -> lemmas it uses at two or more universe instantiations (level_uses.py)
+        self.multi_level = {}
+        if levels_path:
+            for l in open(levels_path, encoding="utf-8"):
+                if l.strip():
+                    r = json.loads(l)
+                    self.multi_level[r["name"]] = set(r["multiLevel"])
         self.src = open(path, encoding="utf-8").read()
         self.lines = self.src.split("\n")
         rows = [json.loads(l) for l in open(graph_path, encoding="utf-8") if l.strip()]
@@ -247,6 +262,9 @@ class Unroller:
             return "user is a %s" % u.kind
         if d.name in u.type_uses:
             return "occurs in the user's statement"
+        if d.name in self.multi_level.get(only, ()):
+            # a local `have` has one universe instantiation; see lean/LevelUses.lean
+            return "used at several universe instantiations"
         if d.name in self.skip:
             return "skipped by request"
         first = d.text.lstrip()
@@ -304,13 +322,9 @@ class Unroller:
                 self.decls[self.parent[name]].children.append(name)
 
     # ---- text generation -------------------------------------------------------------------
-    def as_have(self, d):
-        """Text of d as a `have` block at indentation 0 (children already inlined)."""
-        text = self.expanded(d)
-        mm = mask(text)
-        k = KEYWORD.search(mm)
-        short = k.group(2)
-        sig = mm[k.end():sig_end(mm, k.end())]
+    def variable_binders(self, d, sig):
+        """Section `variable` groups to copy in front of d's binders: those its signature `sig`
+        (masked text) mentions, and the instance groups that only talk about copied variables."""
         used = set(re.findall(r"[^\W\d][\w']*", sig))
         extra = []
         included = set()
@@ -332,6 +346,49 @@ class Unroller:
                     ordered.append(g["text"])
             elif g["text"] in extra:
                 ordered.append(g["text"])
+        return ordered
+
+    def clear_line(self, d, sig_text, sig_masked):
+        """`clear * - names`: first tactic of an inlined lemma's proof, so that the proof runs in
+        the context it was written for (its own binders) and not in the user's, which holds the
+        user's hypotheses and every lemma inlined before it. Tactics that read the whole context
+        (`aesop`, `simp_all`, `omega`, `linarith`, `positivity`, `assumption`) otherwise change
+        behaviour or cost. Instances are kept by `clear * -` itself. None if the binders cannot
+        be listed."""
+        depth, colon = 0, len(sig_masked)
+        for i, c in enumerate(sig_masked):
+            if c in OPEN:
+                depth += 1
+            elif c in CLOSE:
+                depth -= 1
+            elif c == ":" and depth == 0:
+                colon = i
+                break
+        groups = self.binder_groups(" ".join(self.variable_binders(d, sig_masked)) + " " + sig_text[:colon])
+        if groups is None:
+            return None
+        names = []
+        for g in groups:
+            for n in g["names"]:
+                if n != "_" and n not in names:
+                    names.append(n)
+        out, cur = [], "clear * -"
+        for n in names:
+            if len(cur) + 1 + len(n) > 96:
+                out.append(cur)
+                cur = "    " + n
+            else:
+                cur += " " + n
+        return "\n".join(out + [cur])
+
+    def as_have(self, d):
+        """Text of d as a `have` block at indentation 0 (children already inlined)."""
+        text = self.expanded(d)
+        mm = mask(text)
+        k = KEYWORD.search(mm)
+        short = k.group(2)
+        sig = mm[k.end():sig_end(mm, k.end())]
+        ordered = self.variable_binders(d, sig)
         binders = (" " + " ".join(ordered)) if ordered else ""
         e = sig_end(mm, k.end())
         sig_text = re.sub(r"\b(Type|Sort)\*", r"\1 _", text[k.end():e])
@@ -349,17 +406,20 @@ class Unroller:
         return block, short
 
     def expanded(self, d):
-        """Text of d with its children inlined at the start of its proof."""
+        """Text of d with its children inlined at the start of its proof (and, for an inlined d
+        under --clear-context, the context cleared first)."""
         root = d.name not in self.parent
         hb = root and d.heartbeats is not None and d.heartbeats != self.own_budget(d, None)
-        if not d.children:
-            return d.text if not hb else "set_option maxHeartbeats %d in\n%s" % (d.heartbeats, d.text)
         text = d.text
         mm = mask(text)
         k = KEYWORD.search(mm)
-        e = sig_end(mm, k.end())
+        e = sig_end(mm, k.end()) if k else -1
+        clear = None
+        if self.clear_context and not root and e >= 0:
+            clear = self.clear_line(d, text[k.end():e], mm[k.end():e])
+        if not d.children and clear is None:
+            return d.text if not hb else "set_option maxHeartbeats %d in\n%s" % (d.heartbeats, d.text)
         head, rest = text[:e + 2], text[e + 2:]
-        rest_m = mm[e + 2:]
         blocks = []
         for c in d.children:
             block, short = self.as_have(self.decls[c])
@@ -369,6 +429,11 @@ class Unroller:
             rest = re.sub(r"(?<![\w.'])(?:[\w']+\.)+" + re.escape(short) + r"(?![\w'])",
                           lambda m: short if full.endswith(m.group(0)) else m.group(0), rest)
         rest_m = mask(rest)
+
+        def front(ind):
+            parts = ([shift(clear, ind)] if clear is not None else [])
+            return "\n".join(parts + [shift(self.tag(c, block), ind) for c, block, _ in blocks])
+
         if rest_m.lstrip().startswith("by") and not re.match(r"by[\w']", rest_m.lstrip()):
             b = rest_m.index("by")
             after = rest[b + 2:]
@@ -379,9 +444,8 @@ class Unroller:
                 after = "\n" + "\n".join(body_lines)
             else:
                 ind = next((indent_of(l) for l in after.split("\n")[1:] if l.strip()), 2)
-            have_text = "\n".join(shift(self.tag(c, block), ind) for c, block, _ in blocks)
-            new = head + rest[:b + 2] + "\n" + have_text + after
-        else:                                                   # term-mode proof: term-mode `have`
+            new = head + rest[:b + 2] + "\n" + front(ind) + after
+        else:
             first, nl, tail = rest.partition("\n")
             if first.strip():                                   # term starts on the `:=` line
                 ind = 2
@@ -389,8 +453,14 @@ class Unroller:
             else:
                 ind = next((indent_of(l) for l in tail.split("\n") if l.strip()), 2)
                 body = tail
-            have_text = "\n".join(shift(self.tag(c, block), ind) for c, block, _ in blocks)
-            new = head + "\n" + have_text + "\n" + body
+            if clear is None:                                   # term-mode proof: term-mode `have`
+                new = head + "\n" + front(ind) + "\n" + body
+            else:                                               # the clear needs a tactic block
+                one = body.strip("\n")
+                if "\n" in one:      # keep the term's lines aligned with each other
+                    new = head + " by\n" + front(ind) + "\n" + " " * ind + "exact\n" + shift(body, 2)
+                else:
+                    new = head + " by\n" + front(ind) + "\n" + " " * ind + "exact " + one.strip()
         if hb:
             new = "set_option maxHeartbeats %d in\n%s" % (d.heartbeats, new)
         return new
@@ -497,11 +567,18 @@ def main():
     ap.add_argument("--max-factor", type=int, default=8,
                     help="a declaration may get at most this many times the summed heartbeat limit of "
                          "its parts; beyond that inlines are undone instead")
+    ap.add_argument("--clear-context", action="store_true",
+                    help="start the proof of every inlined lemma with `clear * - <its binders>`, so that "
+                         "it runs in the context it was written for")
+    ap.add_argument("--levels", default="",
+                    help="output of level_uses.py for the same build as the graph: lemmas that their "
+                         "only user needs at several universe instantiations are not inlined")
     ap.add_argument("--seed", default="",
                     help="report of an earlier run on the same file and graph: start with its undone "
                          "inlines already undone (except those undone only for the heartbeat limit)")
     a = ap.parse_args()
-    u = Unroller(a.file, a.graph, a.headlines.split(","), [s for s in a.skip.split(",") if s])
+    u = Unroller(a.file, a.graph, a.headlines.split(","), [s for s in a.skip.split(",") if s],
+                 clear_context=a.clear_context, levels_path=a.levels)
     theorems = [d for d in u.decls.values() if d.kind == "theorem"]
     initial = len(u.parent)
     print("theorems %d, inline candidates %d" % (len(theorems), initial), flush=True)

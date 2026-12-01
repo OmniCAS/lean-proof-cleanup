@@ -1,8 +1,8 @@
 # medium-nonsofic：3.4 万行的单文件证明
 
-**Summary (English).** Experiment on `NonSoficGroup.lean` from `openai/ten-proofs` (model-generated, Apache-2.0, 32,084 code lines, 1,073 theorems, one headline theorem: a finitely presented non-sofic group exists). In progress: the baseline is gated on the build server with the native toolchain; the unroll stage failed twice for reasons in the tool (both fixed) and a third run is under way. Baseline findings: no declaration outside the headline closure, 74% of theorems used exactly once, 14 groups of theorems with identical statements. The text is in Chinese.
+**Summary (English).** Experiment on `NonSoficGroup.lean` from `openai/ten-proofs` (model-generated, Apache-2.0, 32,084 code lines, 1,073 theorems, one headline theorem: a finitely presented non-sofic group exists). Stages 0 and 2 are gated on the build server with the native toolchain. Baseline: no declaration outside the headline closure, 74% of theorems used exactly once, 14 groups of theorems with identical statements. Unroll: 652 single-use theorems inlined as local `have`s, 1,073 → 421 theorems, code lines unchanged in substance (32,084 → 32,889), longest proof 275 → 12,646 lines. The stage took four runs; the first three failed for reasons in the tool. The last cause is worth knowing: a universe-polymorphic lemma that its only user needs at two universe instantiations cannot be a local `have`, and Lean reports this not as an error but as a unification that does not finish, several declarations away. The text is in Chinese.
 
-状态：**进行中**（2026-11-30）。阶段 0 已过闸门；阶段 2（展开）两次失败，原因都在工具里、已修，第三次在跑；其余未做。
+状态：**进行中**（2026-11-30）。阶段 0、阶段 2（展开）已过闸门；其余未做。
 
 ## 对象
 
@@ -37,18 +37,51 @@
 
 与两个小对象相比，这个文件有少量重复陈述，仍然没有死代码。
 
-## 阶段 2：展开（进行中，还没有过闸门的结果）
+## 阶段 2：展开（已过闸门）
 
-733 条定理是内联候选（只被一条定理使用，且不出现在使用者的陈述里）。基线构建约 2 分钟，但展开后循环里的一轮要 7–25 分钟（合并后的大声明只用一个线程，超时的声明要把预算烧完才报错），所以“构建、按错误撤回、再构建”的每一轮都贵；循环本身的缺陷在两个小对象上看不出来，在这里才暴露。
+| 指标 | 基线 | 展开后 |
+|---|---|---|
+| 代码行 / 总行 | 32,084 / 34,441 | 32,889 / 34,801 |
+| 定理 / 定义 / 全部声明 | 1,073 / 335 / 1,437 | 421 / 335 / 785 |
+| 只被一处使用的定理 | 794 | 224 |
+| 每个定理的平均行数 / 中位 / 最长 | 27.4 / 17 / 275 | 72.1 / 14 / 12,646 |
+| 构建（模块，秒）/ CPU 秒 / 峰值内存 | 113 / 597 / — | 248 / 517 / 9.3 GB |
+| `.olean` | 39.6 MB | 40.2 MB |
+
+闸门：冻结文件未变、标题定理的陈述指纹与挑战模块一致、公理仍是三条标准公理、无网络从头构建零错误（54 条警告，全是 linter 对“这一行 `clear` 没有东西可清”的提示）。
+
+733 条定理只被一条定理使用且不出现在使用者的陈述里。其中 652 条内联成了使用者证明里的局部 `have`，嵌套最深 18 层；101 个声明吸收了引理，其中标题定理吸收了 267 条，长 12,646 行。没有内联的 81 条：4 条被使用者用在两组宇宙层级上（见下），77 条在前几次运行里因构建报错被撤回（按报错粗分：`simp`/`simpa` 28 条，类型不匹配 24 条，显式的宇宙变量在使用者处不存在等宇宙层级问题 19 条，其他 6 条）。
+
+和两个小对象一样，展开不减少代码：行数基本不变（多出的约 800 行来自每条内联开头的一行 `clear`、101 处心跳上限和包裹用的 `open … in`），变的是结构：定理数降到四成，单次使用的定理从 794 条降到 224 条。合并后的大声明只用一个线程，所以构建的墙钟时间翻倍而 CPU 时间略降。
+
+### 四次运行
+
+基线构建约 2 分钟，展开后的文件一轮构建 4–25 分钟，所以“构建、按错误撤回、再构建”的循环里每一轮都贵；工具的缺陷在两个小对象上看不出来，在这里才暴露。
 
 | 次 | 结果 | 原因 | 修改 |
 |---|---|---|---|
 | 1 | 失败：到轮次上限，文件不能编译 | 文件里 8 处 `omit … in` 与它修饰的定理之间隔一个空行，脚本只认紧挨着的前缀行；定理被内联后前缀悬空，吃掉了后面的 `end`。另外，心跳到顶且没有内联可撤时仍算作“做了动作”，循环空转到上限 | 前缀行的收集跳过空行；没有动作就停并写出失败报告 |
 | 2 | 失败：45 轮上限，内联 658 条，剩 17 处错误 | 心跳上限按整个声明计，脚本却是超时后一轮翻一倍：44 轮里 21 轮只做了这件事。最大的声明吸收了约 310 条引理，各部分预算之和是 6,200 万，硬上限是 640 万，到顶后一轮只撤一条内联。每个顶层声明每轮只处理第一处错误 | 吸收了引理的声明一开始就拿各部分上限之和；不同内联引理里的错误同一轮各自处理；可以从上一次的报告接着跑 |
-| 3 | 进行中：第 1 轮 667 条内联、19 处错误，第 2 轮 660 条、5 处错误 | | |
+| 3 | 失败：30 轮上限（5 小时 40 分钟），内联 645 条，剩 1 处超时 | 前 4 轮错误 19 → 5 → 2 → 1，之后 26 轮都是同一类超时：给到各部分上限之和的 8 倍仍超时，撤出最重的子树后那棵子树的根同样超时，沿一条链往下走了 7 层。真正的原因是一条被使用者用在两组宇宙层级上的引理（见下） | 这类引理不作为候选（`--levels`）；每条内联引理的证明先清掉外层上下文（`--clear-context`） |
+| 4 | **通过**：第 1 轮就编过，从开始到编过 4 分半 | | 从第 2、3 次的报告接着跑：因超时以外的原因撤回过的 77 条先撤掉 |
 
-第 3 次每轮约 25 分钟（第 2 次是 7–11 分钟）：最大的声明现在真的在编译那三百多条引理，而一个声明只用一个线程。
+### 第三次卡住的原因，和找到它的办法
+
+现象：一个吸收了 14 条引理的声明，各部分在基线里都在默认的 20 万心跳内编过，合起来给到 2,400 万仍然超时。错误位置报在声明开头，不指向任何一行。
+
+办法是不再整文件试：
+
+1. 把停下时的文件在出问题的声明之前截断，编成一个模块（一次，4 分钟）；把那个声明单独放进一个导入它的小文件。此后一次试验 10–100 秒。
+2. 逐条隔离：每次只保留一条内联引理（连同它外层的几条）的证明，其余写成 `sorry`，15 个文件并行。10 条各在 20 秒内编完，4 条 400 秒不完，这 4 条在同一条嵌套链上。
+3. 在最外的那条里再分：它的证明里三处对局部引理的使用，各自单独保留都快，同时保留就慢。其中一条局部引理被用了两次，一次的索引类型是 `ι`，一次是 `J`。
+4. 验证：只把这一条引理挪回顶层，其余不动，整个声明 27 秒编过，心跳上限就是各部分之和。
+
+机理：顶层引理是宇宙多态的，使用者可以在两组不同的层级上用它。内联成局部 `have` 以后，它只有一组层级（脚本把 `Type*` 写成 `Type _`，那是一个待定的层级，由第一次使用定下）。第二次使用时 Lean 不报错，而是把使用者自己的两个层级并成一个；使用者本身也是内联进去的 `have`，这个约束就继续往外传，直到某个把这两种类型放在不同宇宙参数里的声明，才表现为一个失败得极慢的合一：给 100 万心跳，100 秒都没有走到上限。所以加上限没有用，撤“最重”的子树也只是把同一个冲突留在更小的声明里。
+
+全文件里这样的引理只有 4 条（`level_uses.py` 从构建后的环境里读出：208 个声明在两组以上层级上用了别的声明，其中是“只被一条定理使用的定理”的有 4 条）；第三次结束时还内联着的只有 1 条，就是它耗掉了 26 轮。
+
+过程中走过的弯路，记在这里免得再走：先怀疑的是上下文（内联后的证明能看见使用者的全部假设，`aesop` 之类会读整个上下文），清理上下文确实让那个声明的编译从 21 秒降到 10 秒，但不是卡住的原因；又试过把内联引理的层级写死成 `Type`，这本身就制造了同一类冲突，那几组对照因此作废。`#count_heartbeats in` 对定理体不准（证明是异步细化的），这类试验只能看墙钟时间。
 
 ## 之后的阶段
 
-未做的不报数字。展开过闸门后更新本页。
+阶段 1 的机械发现（14 组重复陈述、31 个别名）还没有处理；阶段 3–5 未做，未做的不报数字。
